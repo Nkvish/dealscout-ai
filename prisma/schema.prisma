@@ -1,0 +1,318 @@
+// DealScout AI — Prisma schema
+// Run `npx prisma migrate dev` once DATABASE_URL is set in .env
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ---------- Core catalog ----------
+
+model User {
+  id            String        @id @default(cuid())
+  email         String        @unique
+  name          String?
+  role          Role          @default(USER)
+  country       String        @default("IN")
+  createdAt     DateTime      @default(now())
+  wishlist      Wishlist[]
+  priceAlerts   PriceAlert[]
+  clickEvents   ClickEvent[]
+  auditLogs     AdminAuditLog[]
+}
+
+enum Role {
+  USER
+  EDITOR
+  ADMIN
+}
+
+model Brand {
+  id          String    @id @default(cuid())
+  name        String    @unique
+  slug        String    @unique
+  logoUrl     String?
+  description String?
+  products    Product[]
+}
+
+model Category {
+  id       String     @id @default(cuid())
+  name     String
+  slug     String     @unique
+  parentId String?
+  parent   Category?  @relation("CategoryTree", fields: [parentId], references: [id])
+  children Category[] @relation("CategoryTree")
+  products Product[]
+}
+
+model Product {
+  id              String                 @id @default(cuid())
+  title           String
+  slug            String                 @unique
+  brandId         String?
+  brand           Brand?                 @relation(fields: [brandId], references: [id])
+  categoryId      String
+  category        Category               @relation(fields: [categoryId], references: [id])
+  modelNumber     String?
+  status          ProductStatus          @default(DRAFT)
+  createdAt       DateTime               @default(now())
+  updatedAt       DateTime               @updatedAt
+
+  variants        ProductVariant[]
+  images          ProductImage[]
+  specifications  ProductSpecification[]
+  reviewsSummary  ProductReviewsSummary?
+  aiContent       AiContent[]
+  offers          Offer[]
+  priceHistory    PriceHistory[]
+  wishlistedBy    Wishlist[]
+  priceAlerts     PriceAlert[]
+  comparisonItems ComparisonPageItem[]
+  clickEvents     ClickEvent[]
+}
+
+enum ProductStatus {
+  DRAFT
+  PENDING_REVIEW
+  PUBLISHED
+  ARCHIVED
+}
+
+model ProductVariant {
+  id         String  @id @default(cuid())
+  productId  String
+  product    Product @relation(fields: [productId], references: [id])
+  name       String  // e.g. "128GB / Black"
+  sku        String?
+  offers     Offer[]
+}
+
+model ProductImage {
+  id        String  @id @default(cuid())
+  productId String
+  product   Product @relation(fields: [productId], references: [id])
+  url       String
+  altText   String?
+  sourceAttribution String? // required for license compliance
+  isPrimary Boolean @default(false)
+}
+
+model ProductSpecification {
+  id        String  @id @default(cuid())
+  productId String
+  product   Product @relation(fields: [productId], references: [id])
+  attribute String
+  value     String
+  group     String? // e.g. "Display", "Battery"
+}
+
+model ProductReviewsSummary {
+  id          String  @id @default(cuid())
+  productId   String  @unique
+  product     Product @relation(fields: [productId], references: [id])
+  avgRating   Float?
+  reviewCount Int?
+  source      String  // which affiliate API this came from
+  fetchedAt   DateTime @default(now())
+}
+
+// ---------- Merchants / affiliate ----------
+
+model Merchant {
+  id              String            @id @default(cuid())
+  name            String            @unique // Amazon, Flipkart, eBay, Walmart, AliExpress
+  logoUrl         String?
+  affiliatePrograms AffiliateProgram[]
+  offers          Offer[]
+}
+
+model AffiliateProgram {
+  id            String      @id @default(cuid())
+  merchantId    String
+  merchant      Merchant    @relation(fields: [merchantId], references: [id])
+  name          String
+  trackingIdEnv String      // name of env var holding the tracking/affiliate ID
+  apiKeyEnv     String?     // name of env var holding API key, if applicable
+  isActive      Boolean     @default(true)
+  affiliateLinks AffiliateLink[]
+}
+
+model AffiliateLink {
+  id                 String            @id @default(cuid())
+  affiliateProgramId String
+  affiliateProgram   AffiliateProgram  @relation(fields: [affiliateProgramId], references: [id])
+  offerId            String            @unique
+  offer              Offer             @relation(fields: [offerId], references: [id])
+  deepLink           String
+  utmSource          String?
+  utmMedium          String?
+  utmCampaign        String?
+  subId              String?
+  isBroken           Boolean           @default(false)
+  lastCheckedAt      DateTime?
+}
+
+model Offer {
+  id              String          @id @default(cuid())
+  productId       String
+  product         Product         @relation(fields: [productId], references: [id])
+  variantId       String?
+  variant         ProductVariant? @relation(fields: [variantId], references: [id])
+  merchantId      String
+  merchant        Merchant        @relation(fields: [merchantId], references: [id])
+  price           Decimal
+  currency        String          @default("INR")
+  discountPct     Float?
+  shippingInfo    String?
+  deliveryEstimate String?
+  inStock         Boolean         @default(true)
+  country         String          @default("IN")
+  lastUpdated     DateTime        @updatedAt
+  affiliateLink   AffiliateLink?
+  priceHistory    PriceHistory[]
+  clickEvents     ClickEvent[]
+}
+
+model PriceHistory {
+  id        String   @id @default(cuid())
+  productId String
+  product   Product  @relation(fields: [productId], references: [id])
+  offerId   String
+  offer     Offer    @relation(fields: [offerId], references: [id])
+  price     Decimal
+  recordedAt DateTime @default(now())
+}
+
+// ---------- Trends ----------
+
+model TrendKeyword {
+  id        String       @id @default(cuid())
+  keyword   String
+  categoryId String?
+  country   String       @default("IN")
+  source    String       // google_trends, amazon_bestsellers, manual, etc.
+  createdAt DateTime     @default(now())
+  scores    TrendScore[]
+}
+
+model TrendScore {
+  id             String       @id @default(cuid())
+  trendKeywordId String
+  trendKeyword   TrendKeyword @relation(fields: [trendKeywordId], references: [id])
+  score          Float
+  recordedAt     DateTime     @default(now())
+}
+
+// ---------- AI content ----------
+
+model AiContent {
+  id          String   @id @default(cuid())
+  productId   String
+  product     Product  @relation(fields: [productId], references: [id])
+  type        AiContentType
+  content     String   @db.Text
+  isApproved  Boolean  @default(false)
+  generatedAt DateTime @default(now())
+  approvedBy  String?
+}
+
+enum AiContentType {
+  DESCRIPTION
+  SUMMARY
+  PROS_CONS
+  BUYING_GUIDE
+  FAQ
+  META_TITLE
+  META_DESCRIPTION
+  COMPARISON_SUMMARY
+}
+
+model ComparisonPage {
+  id        String               @id @default(cuid())
+  slug      String               @unique
+  title     String
+  items     ComparisonPageItem[]
+  createdAt DateTime             @default(now())
+}
+
+model ComparisonPageItem {
+  id               String         @id @default(cuid())
+  comparisonPageId String
+  comparisonPage   ComparisonPage @relation(fields: [comparisonPageId], references: [id])
+  productId        String
+  product          Product        @relation(fields: [productId], references: [id])
+  position         Int
+}
+
+// ---------- Tracking / revenue ----------
+
+model ClickEvent {
+  id        String   @id @default(cuid())
+  userId    String?
+  user      User?    @relation(fields: [userId], references: [id])
+  productId String
+  product   Product  @relation(fields: [productId], references: [id])
+  offerId   String
+  offer     Offer    @relation(fields: [offerId], references: [id])
+  country   String?
+  clickedAt DateTime @default(now())
+}
+
+model CommissionReport {
+  id           String   @id @default(cuid())
+  merchantName String
+  periodStart  DateTime
+  periodEnd    DateTime
+  clicks       Int
+  conversions  Int?
+  estRevenue   Decimal
+  actualRevenue Decimal?
+  createdAt    DateTime @default(now())
+}
+
+// ---------- User features ----------
+
+model Wishlist {
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id])
+  productId String
+  product   Product  @relation(fields: [productId], references: [id])
+  addedAt   DateTime @default(now())
+
+  @@unique([userId, productId])
+}
+
+model PriceAlert {
+  id           String   @id @default(cuid())
+  userId       String
+  user         User     @relation(fields: [userId], references: [id])
+  productId    String
+  product      Product  @relation(fields: [productId], references: [id])
+  targetPrice  Decimal
+  isActive     Boolean  @default(true)
+  createdAt    DateTime @default(now())
+}
+
+model Newsletter {
+  id          String   @id @default(cuid())
+  email       String   @unique
+  subscribedAt DateTime @default(now())
+  isActive    Boolean  @default(true)
+}
+
+model AdminAuditLog {
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id])
+  action    String
+  entity    String
+  entityId  String?
+  metadata  Json?
+  createdAt DateTime @default(now())
+}

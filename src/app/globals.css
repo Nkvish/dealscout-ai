@@ -1,0 +1,74 @@
+@import "tailwindcss";
+
+/*
+  DealScout AI — design tokens
+  Concept: a "market ticker" reading on deal-hunting — ink/paper contrast,
+  a signal-green for price drops, amber for trend heat, teal for the one
+  CTA accent. The signature element is the "Price Pulse" sparkline that
+  rides on every product card (see PricePulse.tsx).
+*/
+
+:root {
+  --color-ink: #10182b;
+  --color-ink-soft: #1c2740;
+  --color-paper: #f7f6f2;
+  --color-paper-dim: #eeece5;
+  --color-slate: #3e4759;
+  --color-slate-soft: #6b7386;
+  --color-signal: #1d8a5e;
+  --color-signal-soft: #e4f2ea;
+  --color-amber: #e8a33d;
+  --color-amber-soft: #fbeed9;
+  --color-teal: #0ea5a0;
+  --color-teal-hover: #0c8a86;
+  --color-border: #dfdcd2;
+
+  --font-display: Georgia, "Iowan Old Style", "Palatino Linotype", serif;
+  --font-body: -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, Roboto, sans-serif;
+  --font-mono: ui-monospace, "SF Mono", "Cascadia Code", monospace;
+}
+
+@theme inline {
+  --color-ink: var(--color-ink);
+  --color-ink-soft: var(--color-ink-soft);
+  --color-paper: var(--color-paper);
+  --color-paper-dim: var(--color-paper-dim);
+  --color-slate: var(--color-slate);
+  --color-slate-soft: var(--color-slate-soft);
+  --color-signal: var(--color-signal);
+  --color-signal-soft: var(--color-signal-soft);
+  --color-amber: var(--color-amber);
+  --color-amber-soft: var(--color-amber-soft);
+  --color-teal: var(--color-teal);
+  --color-teal-hover: var(--color-teal-hover);
+  --color-border: var(--color-border);
+  --font-display: var(--font-display);
+  --font-body: var(--font-body);
+  --font-mono: var(--font-mono);
+}
+
+body {
+  background: var(--color-paper);
+  color: var(--color-ink);
+  font-family: var(--font-body);
+}
+
+.font-display {
+  font-family: var(--font-display);
+}
+
+.font-mono {
+  font-family: var(--font-mono);
+}
+
+:focus-visible {
+  outline: 2px solid var(--color-teal);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * {
+    animation-duration: 0.001ms !important;
+    transition-duration: 0.001ms !important;
+  }
+}
