@@ -1,4 +1,5 @@
 import { affiliateAdapters } from "@/lib/affiliates";
+import { MERCHANTS_BY_COUNTRY } from "@/lib/merchantsByCountry";
 
 // Static env-var requirement map per adapter, for display only — the actual
 // check lives in each adapter's isConfigured().
@@ -8,7 +9,21 @@ const REQUIRED_ENV: Record<string, string[]> = {
   eBay: ["EBAY_CLIENT_ID", "EBAY_CLIENT_SECRET", "EBAY_CAMPAIGN_ID"],
   Walmart: ["WALMART_PUBLISHER_ID", "WALMART_API_KEY"],
   AliExpress: ["ALIEXPRESS_APP_KEY", "ALIEXPRESS_APP_SECRET", "ALIEXPRESS_TRACKING_ID"],
+  Myntra: ["MYNTRA_AFFILIATE_ID"],
+  Croma: ["CROMA_AFFILIATE_ID"],
+  "Reliance Digital": ["RELIANCE_DIGITAL_AFFILIATE_ID"],
+  Snapdeal: ["SNAPDEAL_AFFILIATE_ID"],
+  noon: ["NOON_AFFILIATE_ID"],
+  "Sharaf DG": ["SHARAFDG_AFFILIATE_ID"],
+  Extra: ["EXTRA_AFFILIATE_ID"],
+  Jarir: ["JARIR_AFFILIATE_ID"],
 };
+
+function countriesServedBy(merchantName: string): string[] {
+  return Object.entries(MERCHANTS_BY_COUNTRY)
+    .filter(([, merchants]) => merchants.includes(merchantName))
+    .map(([country]) => country);
+}
 
 export default function AffiliateProgramsPage() {
   return (
@@ -26,6 +41,7 @@ export default function AffiliateProgramsPage() {
             <tr>
               <th className="px-4 py-2 font-medium">Program</th>
               <th className="px-4 py-2 font-medium">Status</th>
+              <th className="px-4 py-2 font-medium">Countries served</th>
               <th className="px-4 py-2 font-medium">Required env vars</th>
             </tr>
           </thead>
@@ -39,6 +55,9 @@ export default function AffiliateProgramsPage() {
                   ) : (
                     <span className="text-[var(--color-amber)]">● Mock mode</span>
                   )}
+                </td>
+                <td className="px-4 py-3 text-xs">
+                  {countriesServedBy(a.merchantName).join(", ") || "—"}
                 </td>
                 <td className="px-4 py-3 font-mono text-xs text-[var(--color-slate-soft)]">
                   {REQUIRED_ENV[a.merchantName]?.join(", ")}

@@ -3,6 +3,8 @@ import { getAllProducts, getProductsByCategory, lowestOfferFor } from "@/lib/moc
 import ProductCard from "@/components/ProductCard";
 import Breadcrumbs from "@/components/Breadcrumbs";
 import { SITE_URL } from "@/lib/seo/site";
+import { getSelectedCountry } from "@/lib/selectedCountry";
+import { CountryCode, DEFAULT_COUNTRY } from "@/lib/countries";
 import type { Metadata } from "next";
 
 export function generateStaticParams() {
@@ -28,8 +30,8 @@ export async function generateMetadata({ params }: { params: Promise<{ slug: str
 
 type SortKey = "price-low" | "price-high" | "rating" | "discount" | "trending";
 
-function sortProducts(products: ReturnType<typeof getProductsByCategory>, sort: SortKey) {
-  const withOffer = products.map((p) => ({ p, best: lowestOfferFor(p) }));
+function sortProducts(products: ReturnType<typeof getProductsByCategory>, sort: SortKey, country: CountryCode = DEFAULT_COUNTRY) {
+  const withOffer = products.map((p) => ({ p, best: lowestOfferFor(p, country) }));
   switch (sort) {
     case "price-high":
       withOffer.sort((a, b) => b.best.price - a.best.price);
@@ -58,12 +60,13 @@ export default async function CategoryPage({
 }) {
   const { slug } = await params;
   const resolvedSearchParams = await searchParams;
+  const country = await getSelectedCountry();
   const all = getProductsByCategory(slug);
   if (all.length === 0) return notFound();
 
   const sort = (resolvedSearchParams.sort as SortKey) || "price-low";
   const inStockOnly = resolvedSearchParams.inStock === "1";
-  let products = sortProducts(all, sort);
+  let products = sortProducts(all, sort, country);
   if (inStockOnly) {
     products = products.filter((p) => p.offers.some((o) => o.inStock));
   }
@@ -127,7 +130,7 @@ export default async function CategoryPage({
 
       <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4">
         {products.map((p) => (
-          <ProductCard key={p.id} product={p} />
+          <ProductCard key={p.id} product={p} country={country} />
         ))}
       </div>
     </div>

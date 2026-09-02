@@ -6,7 +6,8 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "lint": "eslint"
+    "lint": "eslint",
+    "generate:content": "tsx scripts/generate-ai-content.ts"
   },
   "dependencies": {
     "@prisma/client": "^7.8.0",

@@ -1,5 +1,8 @@
 import { notFound } from "next/navigation";
-import { getProductBySlug, getAllProducts, getProductsByCategory } from "@/lib/mock-data";
+import { getProductBySlug, getAllProducts, getProductsByCategory, offersForCountry, lowestOfferFor } from "@/lib/mock-data";
+import { getProductEditorial } from "@/lib/ai/getProductEditorial";
+import { getSelectedCountry } from "@/lib/selectedCountry";
+import { formatPrice } from "@/lib/countries";
 import PricePulse from "@/components/PricePulse";
 import DealButton from "@/components/DealButton";
 import Breadcrumbs from "@/components/Breadcrumbs";
@@ -14,13 +17,14 @@ export async function generateMetadata({ params }: { params: Promise<{ slug: str
   const { slug } = await params;
   const product = getProductBySlug(slug);
   if (!product) return {};
+  const editorial = await getProductEditorial(product);
   return {
     title: `${product.title} — Price Comparison`,
-    description: product.aiSummary,
+    description: editorial.summary,
     alternates: { canonical: `/product/${product.slug}` },
     openGraph: {
       title: `${product.title} — Price Comparison`,
-      description: product.aiSummary,
+      description: editorial.summary,
       url: `/product/${product.slug}`,
       images: product.images.length ? [{ url: product.images[0] }] : undefined,
     },
@@ -32,7 +36,15 @@ export default async function ProductPage({ params }: { params: Promise<{ slug: 
   const product = getProductBySlug(slug);
   if (!product) return notFound();
 
-  const sortedOffers = [...product.offers].sort((a, b) => a.price - b.price);
+  // Both build-time-only work (product pages are statically generated via
+  // generateStaticParams), so neither is a per-request cost.
+  const editorial = await getProductEditorial(product);
+  const country = await getSelectedCountry();
+
+  const offers = offersForCountry(product, country);
+  const sortedOffers = [...offers].sort((a, b) => a.price - b.price);
+  const otherMarketsCount = product.offers.length - offers.length;
+  const bestOffer = sortedOffers[0] ?? lowestOfferFor(product, country);
 
   const jsonLd = {
     "@context": "https://schema.org",
@@ -40,7 +52,7 @@ export default async function ProductPage({ params }: { params: Promise<{ slug: 
     name: product.title,
     brand: product.brand,
     image: product.images,
-    description: product.aiSummary,
+    description: editorial.summary,
     offers: sortedOffers.map((o) => ({
       "@type": "Offer",
       price: o.price,
@@ -55,7 +67,6 @@ export default async function ProductPage({ params }: { params: Promise<{ slug: 
 
   return (
     <div className="max-w-6xl mx-auto px-4 py-10">
-      {/* eslint-disable-next-line @next/next/no-html-link-for-pages */}
       <script
         type="application/ld+json"
         dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }}
@@ -78,48 +89,72 @@ export default async function ProductPage({ params }: { params: Promise<{ slug: 
         <div>
           <p className="text-xs uppercase tracking-wide text-[var(--color-slate-soft)]">{product.brand}</p>
           <h1 className="font-display text-3xl mt-1">{product.title}</h1>
-          <p className="mt-3 text-[var(--color-slate)]">{product.aiSummary}</p>
+          <p className="mt-3 text-[var(--color-slate)]">{editorial.summary}</p>
           <p className="text-xs text-[var(--color-slate-soft)] mt-1">AI-generated summary from verified product data</p>
 
           <div className="mt-6 flex items-center gap-3">
-            <PricePulse history={product.priceHistory} width={100} height={32} />
-            <span className="text-xs text-[var(--color-slate-soft)]">Price trend, last 60 days</span>
+            <PricePulse history={bestOffer.priceHistory} width={100} height={32} />
+            <span className="text-xs text-[var(--color-slate-soft)]">
+              Price trend on {bestOffer.merchant}, last 60 days
+            </span>
           </div>
 
-          <div className="mt-8 rounded-lg border border-[var(--color-border)] overflow-hidden">
-            <table className="w-full text-sm">
-              <thead className="bg-[var(--color-paper-dim)] text-left text-[var(--color-slate-soft)]">
-                <tr>
-                  <th className="px-4 py-2 font-medium">Store</th>
-                  <th className="px-4 py-2 font-medium">Price</th>
-                  <th className="px-4 py-2 font-medium">Discount</th>
-                  <th className="px-4 py-2 font-medium">Shipping</th>
-                  <th className="px-4 py-2 font-medium">Rating</th>
-                  <th className="px-4 py-2 font-medium"></th>
-                </tr>
-              </thead>
-              <tbody>
-                {sortedOffers.map((o) => (
-                  <tr key={o.id} className="border-t border-[var(--color-border)]">
-                    <td className="px-4 py-3">{o.merchant}</td>
-                    <td className="px-4 py-3 font-mono font-semibold">₹{o.price.toLocaleString("en-IN")}</td>
-                    <td className="px-4 py-3 text-[var(--color-signal)]">{o.discountPct ? `${o.discountPct}%` : "—"}</td>
-                    <td className="px-4 py-3">{o.shipping}</td>
-                    <td className="px-4 py-3">{o.rating ? `${o.rating} ★ (${o.reviewCount?.toLocaleString()})` : "—"}</td>
-                    <td className="px-4 py-3">
-                      <DealButton product={product} offer={o} />
-                    </td>
+          {sortedOffers.length === 0 ? (
+            <p className="mt-8 text-sm text-[var(--color-slate)]">
+              No offers listed for your selected country yet.
+            </p>
+          ) : (
+            <div className="mt-8 rounded-lg border border-[var(--color-border)] overflow-hidden">
+              <table className="w-full text-sm">
+                <thead className="bg-[var(--color-paper-dim)] text-left text-[var(--color-slate-soft)]">
+                  <tr>
+                    <th className="px-4 py-2 font-medium">Store</th>
+                    <th className="px-4 py-2 font-medium">Price</th>
+                    <th className="px-4 py-2 font-medium">Trend</th>
+                    <th className="px-4 py-2 font-medium">Discount</th>
+                    <th className="px-4 py-2 font-medium">Shipping</th>
+                    <th className="px-4 py-2 font-medium">Rating</th>
+                    <th className="px-4 py-2 font-medium"></th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+                </thead>
+                <tbody>
+                  {sortedOffers.map((o) => (
+                    <tr key={o.id} className="border-t border-[var(--color-border)]">
+                      <td className="px-4 py-3">{o.merchant}</td>
+                      <td className="px-4 py-3 font-mono font-semibold">{formatPrice(o.price, o.country)}</td>
+                      <td className="px-4 py-3">
+                        <PricePulse history={o.priceHistory} width={56} height={20} />
+                      </td>
+                      <td className="px-4 py-3 text-[var(--color-signal)]">{o.discountPct ? `${o.discountPct}%` : "—"}</td>
+                      <td className="px-4 py-3">{o.shipping}</td>
+                      <td className="px-4 py-3">{o.rating ? `${o.rating} ★ (${o.reviewCount?.toLocaleString()})` : "—"}</td>
+                      <td className="px-4 py-3">
+                        <DealButton product={product} offer={o} />
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+          <p className="mt-2 text-xs text-[var(--color-slate-soft)]">
+            Each store&apos;s price trend reflects that store&apos;s own listing — a drop on one site doesn&apos;t
+            mean the others changed too.
+          </p>
           <p className="mt-2 text-xs text-[var(--color-slate-soft)]">
             Prices and availability may change. Please confirm the final price on the seller&apos;s website.
           </p>
-          <p className="text-xs text-[var(--color-slate-soft)]">
-            Price last updated: {new Date(sortedOffers[0].lastUpdated).toLocaleString()}
-          </p>
+          {sortedOffers.length > 0 && (
+            <p className="text-xs text-[var(--color-slate-soft)]">
+              Price last updated: {new Date(sortedOffers[0].lastUpdated).toLocaleString()}
+            </p>
+          )}
+          {otherMarketsCount > 0 && (
+            <p className="text-xs text-[var(--color-slate-soft)] mt-1">
+              Also listed in {otherMarketsCount} other market{otherMarketsCount !== 1 ? "s" : ""} — switch country
+              in the header to compare.
+            </p>
+          )}
         </div>
       </div>
 
@@ -139,35 +174,40 @@ export default async function ProductPage({ params }: { params: Promise<{ slug: 
 
         <div>
           <h2 className="font-display text-xl mb-4">Should you buy it?</h2>
-          <div className="mb-4">
-            <p className="text-sm font-medium text-[var(--color-signal)] mb-1">Pros</p>
-            <ul className="text-sm list-disc list-inside space-y-1">
-              {product.pros.map((p, i) => <li key={i}>{p}</li>)}
-            </ul>
-          </div>
-          <div className="mb-4">
-            <p className="text-sm font-medium text-[var(--color-slate)] mb-1">Cons</p>
-            <ul className="text-sm list-disc list-inside space-y-1">
-              {product.cons.map((c, i) => <li key={i}>{c}</li>)}
-            </ul>
-          </div>
-          <p className="text-sm"><span className="font-medium">Best for:</span> {product.bestFor}</p>
-          <p className="text-sm mt-1"><span className="font-medium">Avoid if:</span> {product.avoidIf}</p>
+          <p className="text-sm text-[var(--color-slate)] mb-4">{editorial.description}</p>
+          {editorial.pros.length > 0 && (
+            <div className="mb-4">
+              <p className="text-sm font-medium text-[var(--color-signal)] mb-1">Pros</p>
+              <ul className="text-sm list-disc list-inside space-y-1">
+                {editorial.pros.map((p, i) => <li key={i}>{p}</li>)}
+              </ul>
+            </div>
+          )}
+          {editorial.cons.length > 0 && (
+            <div className="mb-4">
+              <p className="text-sm font-medium text-[var(--color-slate)] mb-1">Cons</p>
+              <ul className="text-sm list-disc list-inside space-y-1">
+                {editorial.cons.map((c, i) => <li key={i}>{c}</li>)}
+              </ul>
+            </div>
+          )}
         </div>
       </section>
 
       {/* FAQ */}
-      <section className="mt-14 max-w-2xl">
-        <h2 className="font-display text-xl mb-4">Frequently asked questions</h2>
-        <div className="space-y-4">
-          {product.faqs.map((f, i) => (
-            <div key={i}>
-              <p className="font-medium text-sm">{f.q}</p>
-              <p className="text-sm text-[var(--color-slate)] mt-1">{f.a}</p>
-            </div>
-          ))}
-        </div>
-      </section>
+      {editorial.faqs.length > 0 && (
+        <section className="mt-14 max-w-2xl">
+          <h2 className="font-display text-xl mb-4">Frequently asked questions</h2>
+          <div className="space-y-4">
+            {editorial.faqs.map((f, i) => (
+              <div key={i}>
+                <p className="font-medium text-sm">{f.q}</p>
+                <p className="text-sm text-[var(--color-slate)] mt-1">{f.a}</p>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
 
       {/* Related products — internal linking + alternates */}
       {(() => {
@@ -178,7 +218,7 @@ export default async function ProductPage({ params }: { params: Promise<{ slug: 
             <h2 className="font-display text-xl mb-4">You might also compare</h2>
             <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4">
               {related.map((p) => (
-                <ProductCard key={p.id} product={p} />
+                <ProductCard key={p.id} product={p} country={country} />
               ))}
             </div>
           </section>

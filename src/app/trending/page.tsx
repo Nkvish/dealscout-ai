@@ -1,5 +1,6 @@
 import { getTrendingProducts } from "@/lib/mock-data";
 import ProductCard from "@/components/ProductCard";
+import { getSelectedCountry } from "@/lib/selectedCountry";
 import type { Metadata } from "next";
 
 export const metadata: Metadata = {
@@ -7,7 +8,8 @@ export const metadata: Metadata = {
   description: "Products with the fastest-rising interest right now, based on tracked demand signals.",
 };
 
-export default function TrendingPage() {
+export default async function TrendingPage() {
+  const country = await getSelectedCountry();
   const trending = getTrendingProducts(50);
 
   return (
@@ -19,7 +21,7 @@ export default function TrendingPage() {
       </p>
       <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4">
         {trending.map((p) => (
-          <ProductCard key={p.id} product={p} />
+          <ProductCard key={p.id} product={p} country={country} />
         ))}
       </div>
     </div>

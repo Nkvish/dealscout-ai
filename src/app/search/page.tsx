@@ -1,6 +1,7 @@
 import { getAllProducts, lowestOfferFor } from "@/lib/mock-data";
 import ProductCard from "@/components/ProductCard";
 import { appendSearchQuery } from "@/lib/tracking/store";
+import { getSelectedCountry } from "@/lib/selectedCountry";
 import type { Metadata } from "next";
 
 export const dynamic = "force-dynamic";
@@ -15,6 +16,7 @@ export default async function SearchPage({
   searchParams: Promise<{ q?: string }>;
 }) {
   const resolvedParams = await searchParams;
+  const country = await getSelectedCountry();
   const q = (resolvedParams.q || "").trim().toLowerCase();
   const all = getAllProducts();
 
@@ -65,9 +67,9 @@ export default async function SearchPage({
           ) : (
             <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4">
               {results
-                .sort((a, b) => lowestOfferFor(a).price - lowestOfferFor(b).price)
+                .sort((a, b) => lowestOfferFor(a, country).price - lowestOfferFor(b, country).price)
                 .map((p) => (
-                  <ProductCard key={p.id} product={p} />
+                  <ProductCard key={p.id} product={p} country={country} />
                 ))}
             </div>
           )}

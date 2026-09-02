@@ -1,5 +1,5 @@
 import type { MetadataRoute } from "next";
-import { getAllProducts } from "@/lib/mock-data";
+import { getAllProducts, lowestOfferFor } from "@/lib/mock-data";
 import { SITE_URL } from "@/lib/seo/site";
 
 const STATIC_PAGES: { path: string; priority: number; changeFrequency: MetadataRoute.Sitemap[number]["changeFrequency"] }[] = [
@@ -31,12 +31,15 @@ export default function sitemap(): MetadataRoute.Sitemap {
     priority: 0.8,
   }));
 
-  const productEntries: MetadataRoute.Sitemap = products.map((p) => ({
-    url: `${SITE_URL}/product/${p.slug}`,
-    lastModified: p.priceHistory[p.priceHistory.length - 1]?.date,
-    changeFrequency: "daily",
-    priority: 0.7,
-  }));
+  const productEntries: MetadataRoute.Sitemap = products.map((p) => {
+    const history = lowestOfferFor(p).priceHistory;
+    return {
+      url: `${SITE_URL}/product/${p.slug}`,
+      lastModified: history[history.length - 1]?.date,
+      changeFrequency: "daily",
+      priority: 0.7,
+    };
+  });
 
   return [...staticEntries, ...categoryEntries, ...productEntries];
 }

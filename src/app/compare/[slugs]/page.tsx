@@ -2,6 +2,7 @@ import { notFound } from "next/navigation";
 import { getAllProducts, getProductBySlug } from "@/lib/mock-data";
 import ComparisonTable from "@/components/ComparisonTable";
 import Breadcrumbs from "@/components/Breadcrumbs";
+import { getSelectedCountry } from "@/lib/selectedCountry";
 import type { Metadata } from "next";
 
 // SEO-friendly comparison URL, e.g.
@@ -52,6 +53,7 @@ export default async function CompareBySlugsPage({
   params: Promise<{ slugs: string }>;
 }) {
   const { slugs } = await params;
+  const country = await getSelectedCountry();
   const productSlugs = parseSlugs(slugs);
   const products = productSlugs.map(getProductBySlug).filter((p): p is NonNullable<typeof p> => Boolean(p));
 
@@ -68,7 +70,7 @@ export default async function CompareBySlugsPage({
           ]}
         />
       </div>
-      <ComparisonTable products={products} />
+      <ComparisonTable products={products} country={country} />
     </div>
   );
 }

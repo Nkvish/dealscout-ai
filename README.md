@@ -4,7 +4,115 @@ AI-assisted affiliate product-discovery and price-comparison platform.
 Compares offers across Amazon, Flipkart, eBay, and other approved affiliate
 programs using official APIs/feeds only — no scraping of prohibited sources.
 
-## Status: Phase 8 of 8 — Auth, Background Jobs, Docker, Deploy (complete)
+## Status: Phase 8 of 8 complete, plus two post-launch expansions (catalog/merchants/multi-country, then real regional storefronts)
+
+### Important: about "dead" affiliate links
+Every product link on this site (`MOCK-...` SKUs) is placeholder data —
+there was never a real Amazon/Flipkart account behind them. Getting real,
+working links requires an **approved Amazon Associates account**, an
+**approved Flipkart Affiliate account**, etc. — each is a business signup
+process (tax details, bank info, site review) that only you can complete.
+Once approved, plug the credentials into `.env` and the adapters in
+`src/lib/affiliates/` switch from mock mode to real API calls automatically
+— no frontend changes needed.
+
+### Catalog expansion
+- Grew from 3 to **23 products** across all 13 categories from the spec
+  (Electronics, Mobile phones, Laptops, Home appliances, Fashion, Beauty,
+  Fitness, Gaming, Baby products, Automotive, Kitchen, Smart home, Travel
+  accessories).
+- Refactored `mock-data.ts` around a `mk()`/`makeOffer()` builder so adding
+  a product means listing facts (specs, offers, prices), not writing prose.
+- **Editorial content (description, pros/cons, FAQ) is no longer
+  hand-written per product** — it's generated from verified specs via the
+  Phase 3 AI content engine and cached to `data/ai-content.sample.json`.
+  Run `npm run generate:content` after adding/editing a product to refresh
+  that cache (checked: 0/161 items flagged by the hallucination guardrails
+  across all 23 products).
+
+### More e-commerce sites
+Added **Myntra, Croma, Reliance Digital, and Snapdeal** adapters (same
+mock-mode pattern as Amazon/Flipkart/eBay/Walmart/AliExpress from Phase 4)
+— 9 merchants total. `.env.example` and `/admin/affiliate-programs` both
+updated.
+
+### Multi-country support
+- `src/lib/countries.ts` — India, UAE, USA, UK, Germany(EU), each with
+  correct currency/symbol/locale formatting.
+- A country selector in the header sets a cookie; every price-showing page
+  (`ProductCard`, product page, comparison table, category sort) reads it
+  server-side via `src/lib/selectedCountry.ts` and shows that country's
+  offers/currency, falling back to India if nothing is listed for the
+  selected country yet.
+- **Honest scope note**: only a subset of products currently have
+  non-India offers populated (enough to prove the mechanism works — verified
+  the same product shows ₹2,499 / $34 / AED 129 correctly depending on
+  selected country). Extending every product to every market is mechanical
+  but is real data-entry work, not a capability gap.
+- **Architecture note**: adding the country cookie read to the header
+  makes the whole site dynamically rendered per-request (Next.js can't
+  statically prerender pages that read cookies). To avoid re-running AI
+  content generation on every page view because of this, `getProductEditorial()`
+  now reads from the pre-generated `data/ai-content.sample.json` cache
+  first and only falls back to live generation for products not yet in
+  that file — so this remains cheap even with a real `OPENAI_API_KEY` set.
+
+## Second expansion: real regional storefronts, not just currency swaps
+
+The first multi-country pass showed the right currency per country but
+still pointed everyone at Amazon/Flipkart — not what "multi-country"
+should mean. This pass fixes that properly:
+
+### Real per-country merchants
+- Saudi Arabia added as a full country (was missing before) with its
+  actual retailers: **noon, Amazon.sa, Extra, Jarir** — not Flipkart or
+  Myntra, which are India-only and were never relevant there.
+- UAE now includes **noon** and **Sharaf DG** alongside Amazon.ae.
+- `src/lib/merchantsByCountry.ts` is the source of truth for which of the
+  13 affiliate adapters actually serve which country — shown on
+  `/admin/affiliate-programs`'s new "Countries served" column.
+- Amazon's own URLs are now domain-correct per country
+  (amazon.in/.com/.co.uk/.de/.ae/.sa) — the earlier version pointed every
+  Amazon offer at amazon.in regardless of which country it was listed for.
+- 4 new adapters: `noon.ts`, `sharafdg.ts`, `extra.ts`, `jarir.ts` (13
+  merchants total), same mock-mode pattern as the rest.
+
+### Price history is now per-offer, not per-product
+Previously one shared price-history chart covered every store in every
+country — a drop on noon.com Saudi would have shown up as a "drop" on
+Amazon US too, which isn't true. `priceHistory` moved from `Product` to
+`Offer` in `src/lib/types.ts`. The product page now shows the price trend
+of the specific offer being viewed, plus a small trend column in the
+comparison table so each store's own trajectory is visible side by side —
+reviews/ratings were already per-offer, this just makes price history
+consistent with that.
+
+### Auto-detected country via Vercel geo-IP
+- `src/lib/geoCountry.ts` maps Vercel's `x-vercel-ip-country` header
+  (see https://vercel.com/docs/headers/request-headers) to a supported
+  storefront, with sensible regional fallbacks for countries we don't have
+  a dedicated one for yet (other GCC countries → UAE, other EU countries →
+  the Germany/EUR bucket).
+- Applied in two places: `src/proxy.ts` sets the cookie for future
+  requests, and `src/lib/selectedCountry.ts` also checks the header
+  directly — needed because a `Set-Cookie` from middleware can't affect
+  the same request that's already rendering, so without the second check a
+  first-time visitor's very first page would show the default country for
+  one full page load before correcting itself.
+- A manually selected country (via the header dropdown) is never
+  overridden by geo-detection, checked on every request.
+- **This only works once deployed on Vercel** — the header doesn't exist
+  running locally or on other hosts, and the code correctly falls back to
+  the manual selector/India default in that case.
+- Verified all of this with simulated Vercel headers: Saudi visitor's
+  first-ever page load shows noon/Extra/Amazon.sa in SAR immediately;
+  Kuwait correctly falls back to the UAE storefront; France falls back to
+  the EU bucket; an existing manual country selection is never overridden.
+
+
+Real affiliate credentials, real Postgres, Docker image build/test, and
+3D product views (no real 3D asset source exists for any of these mock
+products — would need manufacturer-provided models).
 
 This checkpoint includes:
 - Next.js 16 (App Router) + TypeScript + Tailwind v4 scaffold

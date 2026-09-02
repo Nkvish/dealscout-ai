@@ -1,14 +1,21 @@
 import Link from "next/link";
 import { Product } from "@/lib/types";
 import { lowestOfferFor } from "@/lib/mock-data";
+import { CountryCode, DEFAULT_COUNTRY, formatPrice } from "@/lib/countries";
 import PricePulse from "./PricePulse";
 
-export default function ProductCard({ product }: { product: Product }) {
-  const best = lowestOfferFor(product);
+export default function ProductCard({
+  product,
+  country = DEFAULT_COUNTRY,
+}: {
+  product: Product;
+  country?: CountryCode;
+}) {
+  const best = lowestOfferFor(product, country);
   const priceDropped =
-    product.priceHistory.length > 1 &&
-    product.priceHistory[product.priceHistory.length - 1].price <
-      product.priceHistory[0].price;
+    best.priceHistory.length > 1 &&
+    best.priceHistory[best.priceHistory.length - 1].price <
+      best.priceHistory[0].price;
 
   return (
     <Link
@@ -45,7 +52,7 @@ export default function ProductCard({ product }: { product: Product }) {
         <div className="mt-auto flex items-end justify-between pt-2">
           <div>
             <p className="font-mono text-lg font-semibold text-[var(--color-ink)]">
-              ₹{best.price.toLocaleString("en-IN")}
+              {formatPrice(best.price, country)}
             </p>
             {best.discountPct && (
               <p className="text-xs text-[var(--color-signal)] font-medium">
@@ -53,7 +60,7 @@ export default function ProductCard({ product }: { product: Product }) {
               </p>
             )}
           </div>
-          <PricePulse history={product.priceHistory} />
+          <PricePulse history={best.priceHistory} />
         </div>
       </div>
     </Link>

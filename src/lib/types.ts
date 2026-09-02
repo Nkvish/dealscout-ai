@@ -1,9 +1,19 @@
+import { CountryCode } from "./countries";
+
+export type PricePoint = { date: string; price: number };
+
+// Price history lives on the Offer, not the Product — a price drop on
+// noon.com Saudi is a different fact from a price drop on Amazon US, even
+// for the same physical product. Reviews/ratings are already per-offer for
+// the same reason: they reflect that specific store's listing, not a
+// blended "product-level" number.
 export type Offer = {
   id: string;
   merchant: string;
   merchantLogo: string;
   price: number;
   currency: string;
+  country: CountryCode;
   discountPct?: number;
   shipping: string;
   deliveryEstimate?: string;
@@ -12,10 +22,13 @@ export type Offer = {
   reviewCount?: number;
   affiliateUrl: string; // includes mock tracking params
   lastUpdated: string;
+  priceHistory: PricePoint[];
 };
 
-export type PricePoint = { date: string; price: number };
-
+// Verified attributes only — title/brand/model/category/specs. Editorial
+// content (description, pros/cons, FAQ) is generated on demand from these
+// via src/lib/ai/generateProductContent.ts rather than hand-written per
+// product, so adding a new product only requires the facts, not prose.
 export type Product = {
   id: string;
   slug: string;
@@ -26,14 +39,6 @@ export type Product = {
   categorySlug: string;
   images: string[];
   specs: { group: string; attribute: string; value: string }[];
-  aiSummary: string;
-  aiDescription: string;
-  pros: string[];
-  cons: string[];
-  bestFor: string;
-  avoidIf: string;
-  faqs: { q: string; a: string }[];
   offers: Offer[];
-  priceHistory: PricePoint[];
   trendScore: number; // 0-100, drives "Trending Now"
 };

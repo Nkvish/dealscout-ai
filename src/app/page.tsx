@@ -2,8 +2,11 @@ import Link from "next/link";
 import { getTrendingProducts, getAllProducts } from "@/lib/mock-data";
 import ProductCard from "@/components/ProductCard";
 import { SITE_URL, SITE_NAME } from "@/lib/seo/site";
+import { getSelectedCountry } from "@/lib/selectedCountry";
+import { COUNTRIES } from "@/lib/countries";
 
-export default function HomePage() {
+export default async function HomePage() {
+  const country = await getSelectedCountry();
   const trending = getTrendingProducts(6);
   const all = getAllProducts();
 
@@ -29,7 +32,7 @@ export default function HomePage() {
       <section className="bg-[var(--color-ink)] text-white">
         <div className="max-w-6xl mx-auto px-4 py-16 md:py-24">
           <p className="font-mono text-[var(--color-teal)] text-sm mb-3 tracking-wide">
-            LIVE · {all.length} PRODUCTS TRACKED ACROSS 2 STORES
+            LIVE · {all.length} PRODUCTS TRACKED · SHIPPING TO {COUNTRIES[country].name.toUpperCase()}
           </p>
           <h1 className="font-display text-4xl md:text-5xl leading-tight max-w-2xl">
             Find the deal, skip the guesswork.
@@ -66,7 +69,7 @@ export default function HomePage() {
         </div>
         <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4">
           {trending.map((p) => (
-            <ProductCard key={p.id} product={p} />
+            <ProductCard key={p.id} product={p} country={country} />
           ))}
         </div>
       </section>

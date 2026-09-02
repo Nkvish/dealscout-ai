@@ -1,23 +1,34 @@
 import Link from "next/link";
+import CountrySelector from "./CountrySelector";
+import { getSelectedCountry } from "@/lib/selectedCountry";
 
 const CATEGORIES = [
   { name: "Electronics", slug: "electronics" },
+  { name: "Mobile phones", slug: "mobile-phones" },
   { name: "Laptops", slug: "laptops" },
+  { name: "Home appliances", slug: "home-appliances" },
+  { name: "Fashion", slug: "fashion" },
+  { name: "Beauty", slug: "beauty" },
   { name: "Fitness", slug: "fitness" },
+  { name: "Gaming", slug: "gaming" },
+  { name: "Kitchen", slug: "kitchen" },
+  { name: "Smart home", slug: "smart-home" },
 ];
 
-export default function SiteHeader() {
+export default async function SiteHeader() {
+  const country = await getSelectedCountry();
+
   return (
     <header className="border-b border-[var(--color-border)] bg-[var(--color-ink)] text-white">
       <div className="max-w-6xl mx-auto px-4">
-        <div className="flex items-center justify-between h-16">
-          <Link href="/" className="font-display text-xl tracking-tight">
+        <div className="flex items-center justify-between h-16 gap-4">
+          <Link href="/" className="font-display text-xl tracking-tight shrink-0">
             DealScout <span className="text-[var(--color-teal)]">AI</span>
           </Link>
 
           <form
             action="/search"
-            className="hidden md:flex flex-1 max-w-md mx-8"
+            className="hidden md:flex flex-1 max-w-md"
           >
             <input
               type="text"
@@ -27,7 +38,8 @@ export default function SiteHeader() {
             />
           </form>
 
-          <nav className="hidden md:flex items-center gap-5 text-sm text-white/80">
+          <nav className="hidden md:flex items-center gap-4 text-sm text-white/80 shrink-0">
+            <CountrySelector current={country} />
             <Link href="/trending" className="hover:text-white">Trending</Link>
             <Link href="/wishlist" className="hover:text-white">Wishlist</Link>
             <Link href="/admin" className="hover:text-white">Admin</Link>

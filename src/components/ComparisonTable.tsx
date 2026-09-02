@@ -1,8 +1,9 @@
 import Link from "next/link";
 import { Product } from "@/lib/types";
 import { lowestOfferFor } from "@/lib/mock-data";
+import { CountryCode, DEFAULT_COUNTRY, formatPrice } from "@/lib/countries";
 
-export default function ComparisonTable({ products }: { products: Product[] }) {
+export default function ComparisonTable({ products, country = DEFAULT_COUNTRY }: { products: Product[]; country?: CountryCode }) {
   const allAttrs = Array.from(
     new Set(products.flatMap((p) => p.specs.map((s) => s.attribute)))
   );
@@ -31,10 +32,10 @@ export default function ComparisonTable({ products }: { products: Product[] }) {
           <tr className="border-t border-[var(--color-border)]">
             <td className="py-2 text-[var(--color-slate-soft)]">Best price</td>
             {products.map((p) => {
-              const best = lowestOfferFor(p);
+              const best = lowestOfferFor(p, country);
               return (
                 <td key={p.id} className="py-2 px-3 font-mono font-semibold">
-                  ₹{best.price.toLocaleString("en-IN")}
+                  {formatPrice(best.price, country)}
                   <span className="text-[var(--color-slate-soft)] font-normal"> · {best.merchant}</span>
                 </td>
               );

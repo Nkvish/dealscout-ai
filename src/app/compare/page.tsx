@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { getAllProducts, getProductBySlug } from "@/lib/mock-data";
 import ComparisonTable from "@/components/ComparisonTable";
+import { getSelectedCountry } from "@/lib/selectedCountry";
 import type { Metadata } from "next";
 
 export const metadata: Metadata = {
@@ -16,6 +17,7 @@ export default async function ComparePage({
   searchParams: Promise<{ ids?: string }>;
 }) {
   const resolvedParams = await searchParams;
+  const country = await getSelectedCountry();
   const ids = (resolvedParams.ids || "").split(",").filter(Boolean).slice(0, 4);
   const products = ids.map(getProductBySlug).filter((p): p is NonNullable<typeof p> => Boolean(p));
   const all = getAllProducts();
@@ -42,5 +44,5 @@ export default async function ComparePage({
     );
   }
 
-  return <ComparisonTable products={products} />;
+  return <ComparisonTable products={products} country={country} />;
 }
