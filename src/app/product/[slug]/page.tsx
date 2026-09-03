@@ -1,8 +1,8 @@
 import { notFound } from "next/navigation";
-import { getProductBySlug, getAllProducts, getProductsByCategory, offersForCountry, lowestOfferFor } from "@/lib/mock-data";
+import { getProductBySlug, getAllProducts, getProductsByCategory, offersForCountry, lowestOfferFor, isUsingCountryFallback } from "@/lib/mock-data";
 import { getProductEditorial } from "@/lib/ai/getProductEditorial";
 import { getSelectedCountry } from "@/lib/selectedCountry";
-import { formatPrice } from "@/lib/countries";
+import { formatPrice, COUNTRIES } from "@/lib/countries";
 import PricePulse from "@/components/PricePulse";
 import DealButton from "@/components/DealButton";
 import Breadcrumbs from "@/components/Breadcrumbs";
@@ -42,6 +42,7 @@ export default async function ProductPage({ params }: { params: Promise<{ slug: 
   const country = await getSelectedCountry();
 
   const offers = offersForCountry(product, country);
+  const usedCountryFallback = isUsingCountryFallback(product, country);
   const sortedOffers = [...offers].sort((a, b) => a.price - b.price);
   const otherMarketsCount = product.offers.length - offers.length;
   const bestOffer = sortedOffers[0] ?? lowestOfferFor(product, country);
@@ -99,13 +100,19 @@ export default async function ProductPage({ params }: { params: Promise<{ slug: 
             </span>
           </div>
 
+          {usedCountryFallback && (
+            <p className="mt-4 text-xs bg-[var(--color-amber-soft)] text-[var(--color-ink)] rounded-md px-3 py-2">
+              Not yet listed for {COUNTRIES[country].name} — showing India pricing instead.
+            </p>
+          )}
+
           {sortedOffers.length === 0 ? (
             <p className="mt-8 text-sm text-[var(--color-slate)]">
               No offers listed for your selected country yet.
             </p>
           ) : (
-            <div className="mt-8 rounded-lg border border-[var(--color-border)] overflow-hidden">
-              <table className="w-full text-sm">
+            <div className="mt-8 rounded-lg border border-[var(--color-border)] overflow-x-auto">
+              <table className="w-full text-sm min-w-[640px]">
                 <thead className="bg-[var(--color-paper-dim)] text-left text-[var(--color-slate-soft)]">
                   <tr>
                     <th className="px-4 py-2 font-medium">Store</th>
