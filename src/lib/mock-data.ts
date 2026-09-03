@@ -84,7 +84,7 @@ type OfferSpec = {
   reviewCount?: number;
 };
 
-function makeOffer(spec: OfferSpec, productTitle: string): Offer {
+function makeOffer(spec: OfferSpec, searchQuery: string): Offer {
   const country = spec.country ?? "IN";
   return {
     id: nextOfferId(),
@@ -99,7 +99,7 @@ function makeOffer(spec: OfferSpec, productTitle: string): Offer {
     inStock: spec.inStock ?? true,
     rating: spec.rating,
     reviewCount: spec.reviewCount,
-    affiliateUrl: MERCHANT_SEARCH_PATTERNS[spec.merchant](productTitle, country),
+    affiliateUrl: MERCHANT_SEARCH_PATTERNS[spec.merchant](searchQuery, country),
     lastUpdated: new Date().toISOString(),
     priceHistory: genPriceHistory(spec.price),
   };
@@ -120,6 +120,16 @@ type ProductSpec = {
 };
 
 function mk(spec: ProductSpec): Product {
+  // Every brand in this catalog is fictional — searching a real retailer
+  // for e.g. "NovaStrike Mechanical Keyboard" finds nothing by that name
+  // and returns whatever unrelated results the retailer's search falls
+  // back to. Stripping the invented brand leaves a generic, real
+  // product-type description ("Mechanical Keyboard") that actually
+  // returns relevant results on the real site.
+  const searchQuery = spec.title.startsWith(spec.brand)
+    ? spec.title.slice(spec.brand.length).trim() || spec.title
+    : spec.title;
+
   return {
     id: spec.id,
     slug: spec.slug,
@@ -130,22 +140,53 @@ function mk(spec: ProductSpec): Product {
     categorySlug: spec.categorySlug,
     images: [spec.image],
     specs: spec.specs,
-    offers: spec.offers.map((o) => makeOffer(o, spec.title)),
+    offers: spec.offers.map((o) => makeOffer(o, searchQuery)),
     trendScore: spec.trendScore,
   };
 }
 
-// Every product gets a reliable, labeled placeholder instead of a guessed
-// stock-photo URL — the earlier version hand-picked Unsplash photo IDs
-// that couldn't be verified from this environment's network, and at least
-// one was broken in production. placehold.co is a stable, actively
-// maintained service (no guessing required) and, since these are
-// fictional mock brands to begin with, an honestly-labeled placeholder is
-// more appropriate than a real stock photo pretending to depict a product
-// that doesn't exist. Swap for real product photography once affiliate
-// feeds are connected.
+// Every product gets a self-contained placeholder — an inline SVG data URI
+// built with zero external network request. This is the third approach
+// tried for images: hand-picked Unsplash photo IDs broke (couldn't verify
+// them from the build environment), and an external placehold.co URL also
+// failed to load in practice despite matching their documented format —
+// most likely blocked by a network/CSP/ad-blocker somewhere in the chain,
+// which is exactly the class of failure a data: URI is immune to, since
+// the browser never makes a request for it at all. Swap for real product
+// photography once affiliate feeds are connected.
+function wrapLabel(label: string, maxCharsPerLine = 18): string[] {
+  const words = label.split(" ");
+  const lines: string[] = [];
+  let current = "";
+  for (const word of words) {
+    const candidate = current ? `${current} ${word}` : word;
+    if (candidate.length > maxCharsPerLine && current) {
+      lines.push(current);
+      current = word;
+    } else {
+      current = candidate;
+    }
+  }
+  if (current) lines.push(current);
+  return lines;
+}
+
+function escapeXml(s: string): string {
+  return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+}
+
 function ph(label: string): string {
-  return `https://placehold.co/800x800/EEECE5/10182B/png?font=roboto&text=${encodeURIComponent(label)}`;
+  const lines = wrapLabel(label);
+  const lineHeight = 46;
+  const startY = 400 - ((lines.length - 1) * lineHeight) / 2;
+  const tspans = lines
+    .map((line, i) => `<tspan x="400" y="${startY + i * lineHeight}">${escapeXml(line)}</tspan>`)
+    .join("");
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="800" height="800" viewBox="0 0 800 800">
+    <rect width="800" height="800" fill="#EEECE5"/>
+    <text font-family="Georgia, serif" font-size="34" fill="#10182B" text-anchor="middle" dominant-baseline="middle">${tspans}</text>
+  </svg>`;
+  return `data:image/svg+xml,${encodeURIComponent(svg)}`;
 }
 
 export const mockProducts: Product[] = [
@@ -817,6 +858,333 @@ export const mockProducts: Product[] = [
     offers: [
       { merchant: "Amazon", sku: "B0MOCKCPPC6", price: 1499, discountPct: 40, rating: 4.6, reviewCount: 6780 },
       { merchant: "Myntra", sku: "cp-pc6", price: 1599, discountPct: 36, rating: 4.5, reviewCount: 1230 },
+    ],
+    trendScore: 57,
+  }),
+
+  // ---- Expansion batch 2: deeper coverage per category ----
+  mk({
+    id: "p47", slug: "echodrift-bluetooth-speaker", title: "EchoDrift Portable Bluetooth Speaker", brand: "EchoDrift",
+    modelNumber: "ED-SP12", category: "Electronics", categorySlug: "electronics", image: ph("EchoDrift Bluetooth Speaker"),
+    specs: [
+      { group: "Audio", attribute: "Output", value: "20W stereo, dual passive radiators" },
+      { group: "Battery", attribute: "Playback", value: "24 hours" },
+      { group: "Build", attribute: "Water resistance", value: "IP67, fully waterproof" },
+    ],
+    offers: [
+      { merchant: "Amazon", sku: "B0MOCKEDSP1", price: 3299, discountPct: 26, rating: 4.5, reviewCount: 7120 },
+      { merchant: "Flipkart", sku: "edsp1", price: 3399, discountPct: 24, rating: 4.4, reviewCount: 3980 },
+    ],
+    trendScore: 72,
+  }),
+  mk({
+    id: "p48", slug: "clearview-security-camera", title: "ClearView Outdoor Security Camera", brand: "ClearView",
+    modelNumber: "CV-SC4", category: "Electronics", categorySlug: "electronics", image: ph("ClearView Security Camera"),
+    specs: [
+      { group: "Video", attribute: "Resolution", value: "2K with color night vision" },
+      { group: "Power", attribute: "Power source", value: "Solar panel + battery" },
+      { group: "Smart", attribute: "Detection", value: "AI person/vehicle detection" },
+    ],
+    offers: [
+      { merchant: "Amazon", sku: "B0MOCKCVSC4", price: 4999, discountPct: 24, rating: 4.3, reviewCount: 2410 },
+      { merchant: "Amazon", sku: "B0MOCKCVSC4US", price: 59, country: "US", discountPct: 20, rating: 4.3, reviewCount: 2410 },
+    ],
+    trendScore: 66,
+  }),
+  mk({
+    id: "p49", slug: "flashcore-portable-ssd-1tb", title: "FlashCore Portable SSD 1TB", brand: "FlashCore",
+    modelNumber: "FC-PS1T", category: "Electronics", categorySlug: "electronics", image: ph("FlashCore Portable SSD 1TB"),
+    specs: [
+      { group: "Storage", attribute: "Capacity", value: "1TB" },
+      { group: "Performance", attribute: "Transfer speed", value: "Up to 1050MB/s" },
+      { group: "Connectivity", attribute: "Interface", value: "USB-C 3.2 Gen 2" },
+    ],
+    offers: [
+      { merchant: "Amazon", sku: "B0MOCKFCPS1", price: 6999, discountPct: 22, rating: 4.6, reviewCount: 5340 },
+      { merchant: "Croma", sku: "fcps1", price: 7199, discountPct: 20, rating: 4.5, reviewCount: 780 },
+      { merchant: "Amazon", sku: "B0MOCKFCPS1US", price: 84, country: "US", discountPct: 18, rating: 4.6, reviewCount: 5340 },
+    ],
+    trendScore: 70,
+  }),
+  mk({
+    id: "p50", slug: "swiftline-power-bank-20000", title: "SwiftLine 20000mAh Power Bank", brand: "SwiftLine",
+    modelNumber: "SL-PB20", category: "Electronics", categorySlug: "electronics", image: ph("SwiftLine 20000mAh Power Bank"),
+    specs: [
+      { group: "Capacity", attribute: "Battery", value: "20000mAh" },
+      { group: "Charging", attribute: "Output", value: "65W PD fast charging, 3 ports" },
+      { group: "Display", attribute: "Extras", value: "LED percentage display" },
+    ],
+    offers: [
+      { merchant: "Amazon", sku: "B0MOCKSLPB2", price: 2499, discountPct: 30, rating: 4.4, reviewCount: 9120 },
+      { merchant: "noon", sku: "slpb2-ae", price: 99, country: "AE", discountPct: 25, rating: 4.4, reviewCount: 1230 },
+      { merchant: "noon", sku: "slpb2-sa", price: 105, country: "SA", discountPct: 22, rating: 4.3, reviewCount: 640 },
+    ],
+    trendScore: 75,
+  }),
+  mk({
+    id: "p51", slug: "ridgeline-5g-tablet", title: "Ridgeline 5G Tablet 11-inch", brand: "Ridgeline",
+    modelNumber: "RL-T11", category: "Mobile phones", categorySlug: "mobile-phones", image: ph("Ridgeline 5G Tablet"),
+    specs: [
+      { group: "Display", attribute: "Screen", value: "11\" 2.5K LCD, 120Hz" },
+      { group: "Performance", attribute: "Chipset", value: "Octa-core with 5G modem" },
+      { group: "Battery", attribute: "Capacity", value: "8000mAh" },
+      { group: "Storage", attribute: "Storage", value: "128GB, expandable" },
+    ],
+    offers: [
+      { merchant: "Amazon", sku: "B0MOCKRLT11", price: 22999, discountPct: 20, rating: 4.3, reviewCount: 1670 },
+      { merchant: "Flipkart", sku: "rlt11", price: 23499, discountPct: 18, rating: 4.2, reviewCount: 890 },
+    ],
+    trendScore: 63,
+  }),
+  mk({
+    id: "p52", slug: "beaconpro-satellite-phone-case", title: "BeaconPro Rugged Phone Case", brand: "BeaconPro",
+    category: "Mobile phones", categorySlug: "mobile-phones", image: ph("BeaconPro Rugged Phone Case"),
+    specs: [
+      { group: "Protection", attribute: "Drop rating", value: "Military-grade, 3m drop tested" },
+      { group: "Build", attribute: "Material", value: "TPU + polycarbonate hybrid" },
+      { group: "Design", attribute: "Extras", value: "Built-in kickstand, belt clip" },
+    ],
+    offers: [{ merchant: "Amazon", sku: "B0MOCKBPRC1", price: 999, discountPct: 35, rating: 4.5, reviewCount: 3210 }],
+    trendScore: 40,
+  }),
+  mk({
+    id: "p53", slug: "driftpoint-15-2in1-laptop", title: "DriftPoint 15 2-in-1 Convertible Laptop", brand: "DriftPoint",
+    modelNumber: "DP-2N1-15", category: "Laptops", categorySlug: "laptops", image: ph("DriftPoint 2-in-1 Laptop"),
+    specs: [
+      { group: "Display", attribute: "Screen", value: "15.6\" FHD touchscreen, 360° hinge" },
+      { group: "Performance", attribute: "RAM", value: "16GB" },
+      { group: "Storage", attribute: "SSD", value: "512GB NVMe" },
+      { group: "Design", attribute: "Extras", value: "Stylus included" },
+    ],
+    offers: [
+      { merchant: "Amazon", sku: "B0MOCKDP2N1", price: 71999, discountPct: 16, rating: 4.4, reviewCount: 1020 },
+      { merchant: "Amazon", sku: "B0MOCKDP2N1GB", price: 699, country: "GB", discountPct: 14, rating: 4.4, reviewCount: 1020 },
+    ],
+    trendScore: 64,
+  }),
+  mk({
+    id: "p54", slug: "coreline-mini-desktop-pc", title: "CoreLine Mini Desktop PC", brand: "CoreLine",
+    modelNumber: "CL-MD500", category: "Laptops", categorySlug: "laptops", image: ph("CoreLine Mini Desktop PC"),
+    specs: [
+      { group: "Performance", attribute: "Processor", value: "8-core mini-PC processor" },
+      { group: "Performance", attribute: "RAM", value: "16GB, upgradable" },
+      { group: "Storage", attribute: "SSD", value: "512GB NVMe" },
+      { group: "Build", attribute: "Size", value: "Fits in one hand" },
+    ],
+    offers: [{ merchant: "Amazon", sku: "B0MOCKCLMD5", price: 34999, discountPct: 18, rating: 4.3, reviewCount: 640 }],
+    trendScore: 50,
+  }),
+  mk({
+    id: "p55", slug: "silkline-satin-bedsheet-set", title: "SilkLine Satin Bedsheet Set", brand: "SilkLine",
+    category: "Fashion", categorySlug: "fashion", image: ph("SilkLine Satin Bedsheet Set"),
+    specs: [
+      { group: "Material", attribute: "Fabric", value: "Satin, 300 thread count" },
+      { group: "Set", attribute: "Contents", value: "1 bedsheet + 2 pillow covers" },
+      { group: "Size", attribute: "Fits", value: "Queen/King, elastic corners" },
+    ],
+    offers: [
+      { merchant: "Amazon", sku: "B0MOCKSLBS1", price: 1299, discountPct: 45, rating: 4.3, reviewCount: 4560 },
+      { merchant: "Myntra", sku: "sl-bs1", price: 1399, discountPct: 40, rating: 4.2, reviewCount: 1890 },
+    ],
+    trendScore: 45,
+  }),
+  mk({
+    id: "p56", slug: "horizon-polarized-sunglasses", title: "Horizon Polarized Sunglasses", brand: "Horizon",
+    modelNumber: "HZ-SG7", category: "Fashion", categorySlug: "fashion", image: ph("Horizon Polarized Sunglasses"),
+    specs: [
+      { group: "Lens", attribute: "Protection", value: "UV400, polarized" },
+      { group: "Build", attribute: "Frame material", value: "Acetate, spring hinges" },
+      { group: "Design", attribute: "Style", value: "Unisex, classic aviator" },
+    ],
+    offers: [
+      { merchant: "Myntra", sku: "hz-sg7", price: 1599, discountPct: 38, rating: 4.4, reviewCount: 2340 },
+      { merchant: "Amazon", sku: "B0MOCKHZSG7", price: 1699, discountPct: 35, rating: 4.3, reviewCount: 3120 },
+      { merchant: "Amazon", sku: "B0MOCKHZSG7US", price: 29, country: "US", discountPct: 20, rating: 4.3, reviewCount: 3120 },
+    ],
+    trendScore: 52,
+  }),
+  mk({
+    id: "p57", slug: "purelume-led-face-mask", title: "PureLume LED Light Therapy Face Mask", brand: "PureLume",
+    category: "Beauty", categorySlug: "beauty", image: ph("PureLume LED Face Mask"),
+    specs: [
+      { group: "Technology", attribute: "Light modes", value: "Red, blue, and combo LED therapy" },
+      { group: "Battery", attribute: "Power", value: "USB rechargeable" },
+      { group: "Use", attribute: "Session time", value: "10-20 minute sessions" },
+    ],
+    offers: [
+      { merchant: "Amazon", sku: "B0MOCKPLFM1", price: 3999, discountPct: 33, rating: 4.2, reviewCount: 1670 },
+      { merchant: "Flipkart", sku: "plfm1", price: 4199, discountPct: 30, rating: 4.1, reviewCount: 720 },
+    ],
+    trendScore: 58,
+  }),
+  mk({
+    id: "p58", slug: "dermafresh-facial-cleansing-brush", title: "DermaFresh Sonic Facial Cleansing Brush", brand: "DermaFresh",
+    modelNumber: "DF-CB3", category: "Beauty", categorySlug: "beauty", image: ph("DermaFresh Cleansing Brush"),
+    specs: [
+      { group: "Performance", attribute: "Vibration", value: "Sonic, 3 intensity levels" },
+      { group: "Build", attribute: "Water resistance", value: "IPX7, shower-safe" },
+      { group: "Battery", attribute: "Life", value: "90 days on single charge" },
+    ],
+    offers: [{ merchant: "Amazon", sku: "B0MOCKDFCB3", price: 1999, discountPct: 28, rating: 4.4, reviewCount: 2980 }],
+    trendScore: 47,
+  }),
+  mk({
+    id: "p59", slug: "flexcore-adjustable-dumbbells", title: "FlexCore Adjustable Dumbbell Set", brand: "FlexCore",
+    modelNumber: "FX-AD24", category: "Fitness", categorySlug: "fitness", image: ph("FlexCore Adjustable Dumbbells"),
+    specs: [
+      { group: "Weight", attribute: "Range", value: "2.5kg to 24kg per dumbbell" },
+      { group: "Design", attribute: "Adjustment", value: "Dial system, quick-change" },
+      { group: "Build", attribute: "Material", value: "Steel plates, rubber-coated" },
+    ],
+    offers: [
+      { merchant: "Amazon", sku: "B0MOCKFXAD2", price: 14999, discountPct: 22, rating: 4.6, reviewCount: 1340 },
+      { merchant: "Amazon", sku: "B0MOCKFXAD2US", price: 199, country: "US", discountPct: 18, rating: 4.6, reviewCount: 1340 },
+    ],
+    trendScore: 71,
+  }),
+  mk({
+    id: "p60", slug: "zenmat-premium-yoga-mat", title: "ZenMat Premium Non-Slip Yoga Mat", brand: "ZenMat",
+    category: "Fitness", categorySlug: "fitness", image: ph("ZenMat Premium Yoga Mat"),
+    specs: [
+      { group: "Build", attribute: "Material", value: "TPE, double-sided non-slip" },
+      { group: "Size", attribute: "Dimensions", value: "183cm x 61cm, 6mm thick" },
+      { group: "Design", attribute: "Extras", value: "Alignment lines, carry strap included" },
+    ],
+    offers: [
+      { merchant: "Amazon", sku: "B0MOCKZMYM1", price: 1299, discountPct: 35, rating: 4.5, reviewCount: 5670 },
+      { merchant: "Flipkart", sku: "zmym1", price: 1349, discountPct: 32, rating: 4.4, reviewCount: 2340 },
+    ],
+    trendScore: 55,
+  }),
+  mk({
+    id: "p61", slug: "aeroband-fitness-tracker", title: "AeroBand Fitness Tracker Lite", brand: "AeroBand",
+    modelNumber: "AB-FL2", category: "Fitness", categorySlug: "fitness", image: ph("AeroBand Fitness Tracker"),
+    specs: [
+      { group: "Display", attribute: "Screen", value: "1.1\" color touchscreen" },
+      { group: "Health", attribute: "Tracking", value: "Steps, heart rate, sleep, SpO2" },
+      { group: "Battery", attribute: "Life", value: "Up to 14 days" },
+    ],
+    offers: [
+      { merchant: "Amazon", sku: "B0MOCKABFL2", price: 1799, discountPct: 32, rating: 4.3, reviewCount: 8210 },
+      { merchant: "Snapdeal", sku: "abfl2", price: 1749, discountPct: 34, rating: 4.2, reviewCount: 1670 },
+    ],
+    trendScore: 68,
+  }),
+  mk({
+    id: "p62", slug: "pixelplay-4k-action-camera", title: "PixelPlay 4K Action Camera", brand: "PixelPlay",
+    modelNumber: "PP-AC4K", category: "Gaming", categorySlug: "gaming", image: ph("PixelPlay 4K Action Camera"),
+    specs: [
+      { group: "Video", attribute: "Resolution", value: "4K60fps" },
+      { group: "Stabilization", attribute: "Image stabilization", value: "6-axis gyro EIS" },
+      { group: "Build", attribute: "Waterproofing", value: "Waterproof to 10m without housing" },
+    ],
+    offers: [
+      { merchant: "Amazon", sku: "B0MOCKPPAC4", price: 9999, discountPct: 24, rating: 4.4, reviewCount: 1890 },
+      { merchant: "Amazon", sku: "B0MOCKPPAC4US", price: 119, country: "US", discountPct: 20, rating: 4.4, reviewCount: 1890 },
+    ],
+    trendScore: 66,
+  }),
+  mk({
+    id: "p63", slug: "gridforce-gaming-chair", title: "GridForce Ergonomic Gaming Chair", brand: "GridForce",
+    modelNumber: "GF-GC3", category: "Gaming", categorySlug: "gaming", image: ph("GridForce Gaming Chair"),
+    specs: [
+      { group: "Build", attribute: "Material", value: "PU leather, steel frame" },
+      { group: "Comfort", attribute: "Adjustability", value: "4D armrests, recline to 165°" },
+      { group: "Extras", attribute: "Included", value: "Lumbar pillow, headrest pillow" },
+    ],
+    offers: [
+      { merchant: "Amazon", sku: "B0MOCKGFGC3", price: 12999, discountPct: 28, rating: 4.3, reviewCount: 2140 },
+      { merchant: "Flipkart", sku: "gfgc3", price: 13499, discountPct: 25, rating: 4.2, reviewCount: 980 },
+    ],
+    trendScore: 59,
+  }),
+  mk({
+    id: "p64", slug: "gigagrip-racing-wheel", title: "GigaGrip Racing Wheel & Pedal Set", brand: "GigaGrip",
+    category: "Gaming", categorySlug: "gaming", image: ph("GigaGrip Racing Wheel"),
+    specs: [
+      { group: "Build", attribute: "Feedback", value: "Force feedback motor" },
+      { group: "Compatibility", attribute: "Works with", value: "PC, PlayStation, Xbox" },
+      { group: "Design", attribute: "Mounting", value: "Clamp mount, adjustable pedal set" },
+    ],
+    offers: [{ merchant: "Amazon", sku: "B0MOCKGGRW1", price: 8999, discountPct: 20, rating: 4.5, reviewCount: 1230 }],
+    trendScore: 48,
+  }),
+  mk({
+    id: "p65", slug: "snuggleback-baby-carrier", title: "SnuggleBack Ergonomic Baby Carrier", brand: "SnuggleBack",
+    modelNumber: "SB-EC1", category: "Baby products", categorySlug: "baby-products", image: ph("SnuggleBack Baby Carrier"),
+    specs: [
+      { group: "Design", attribute: "Positions", value: "4 carrying positions" },
+      { group: "Comfort", attribute: "Padding", value: "Padded shoulder straps and waistband" },
+      { group: "Fit", attribute: "Weight range", value: "3.5kg to 15kg" },
+    ],
+    offers: [
+      { merchant: "Amazon", sku: "B0MOCKSBEC1", price: 3499, discountPct: 30, rating: 4.6, reviewCount: 3120 },
+      { merchant: "Flipkart", sku: "sbec1", price: 3699, discountPct: 26, rating: 4.5, reviewCount: 1450 },
+    ],
+    trendScore: 56,
+  }),
+  mk({
+    id: "p66", slug: "puffnest-baby-bottle-warmer", title: "PuffNest Baby Bottle Warmer & Steriliser", brand: "PuffNest",
+    category: "Baby products", categorySlug: "baby-products", image: ph("PuffNest Bottle Warmer"),
+    specs: [
+      { group: "Function", attribute: "Modes", value: "Warming, defrosting, sterilising" },
+      { group: "Safety", attribute: "Controls", value: "Auto shut-off, precise temp control" },
+      { group: "Compatibility", attribute: "Fits", value: "Most bottle brands and sizes" },
+    ],
+    offers: [{ merchant: "Amazon", sku: "B0MOCKPNBW1", price: 2799, discountPct: 25, rating: 4.4, reviewCount: 1670 }],
+    trendScore: 43,
+  }),
+  mk({
+    id: "p67", slug: "railtrek-bike-rack", title: "RailTrek Hitch-Mount Bike Rack", brand: "RailTrek",
+    modelNumber: "RT-BR2", category: "Automotive", categorySlug: "automotive", image: ph("RailTrek Bike Rack"),
+    specs: [
+      { group: "Capacity", attribute: "Bikes", value: "Fits up to 2 bikes" },
+      { group: "Build", attribute: "Material", value: "Steel, powder-coated" },
+      { group: "Design", attribute: "Features", value: "Tilt-down access, anti-wobble hitch" },
+    ],
+    offers: [
+      { merchant: "Amazon", sku: "B0MOCKRTBR2", price: 8999, discountPct: 22, rating: 4.3, reviewCount: 610 },
+      { merchant: "Amazon", sku: "B0MOCKRTBR2US", price: 119, country: "US", discountPct: 18, rating: 4.3, reviewCount: 610 },
+    ],
+    trendScore: 41,
+  }),
+  mk({
+    id: "p68", slug: "clearpath-tire-inflator", title: "ClearPath Portable Tire Inflator", brand: "ClearPath",
+    modelNumber: "CP-TI200", category: "Automotive", categorySlug: "automotive", image: ph("ClearPath Tire Inflator"),
+    specs: [
+      { group: "Performance", attribute: "Max pressure", value: "150 PSI" },
+      { group: "Power", attribute: "Power source", value: "Rechargeable battery + 12V car adapter" },
+      { group: "Smart", attribute: "Display", value: "Digital gauge with auto shut-off" },
+    ],
+    offers: [
+      { merchant: "Amazon", sku: "B0MOCKCPTI2", price: 2999, discountPct: 27, rating: 4.5, reviewCount: 4320 },
+      { merchant: "noon", sku: "cpti2-sa", price: 119, country: "SA", discountPct: 22, rating: 4.4, reviewCount: 540 },
+    ],
+    trendScore: 61,
+  }),
+  mk({
+    id: "p69", slug: "meltcraft-sandwich-press", title: "MeltCraft Panini & Sandwich Press", brand: "MeltCraft",
+    category: "Kitchen", categorySlug: "kitchen", image: ph("MeltCraft Sandwich Press"),
+    specs: [
+      { group: "Build", attribute: "Plates", value: "Non-stick, floating hinge for thick fillings" },
+      { group: "Performance", attribute: "Power", value: "750W" },
+      { group: "Design", attribute: "Cleanup", value: "Removable, dishwasher-safe plates" },
+    ],
+    offers: [{ merchant: "Amazon", sku: "B0MOCKMCSP1", price: 1999, discountPct: 30, rating: 4.3, reviewCount: 2340 }],
+    trendScore: 44,
+  }),
+  mk({
+    id: "p70", slug: "purevessel-stainless-cookware-set", title: "PureVessel 10-Piece Stainless Cookware Set", brand: "PureVessel",
+    modelNumber: "PV-CW10", category: "Kitchen", categorySlug: "kitchen", image: ph("PureVessel Cookware Set"),
+    specs: [
+      { group: "Material", attribute: "Build", value: "Tri-ply stainless steel" },
+      { group: "Set", attribute: "Contents", value: "10 pieces: pans, pots, lids" },
+      { group: "Compatibility", attribute: "Stovetop", value: "Induction compatible" },
+    ],
+    offers: [
+      { merchant: "Amazon", sku: "B0MOCKPVCW1", price: 8999, discountPct: 25, rating: 4.6, reviewCount: 1980 },
+      { merchant: "Croma", sku: "pvcw1", price: 9299, discountPct: 22, rating: 4.5, reviewCount: 340 },
+      { merchant: "Amazon", sku: "B0MOCKPVCW1GB", price: 89, country: "GB", discountPct: 18, rating: 4.6, reviewCount: 1980 },
     ],
     trendScore: 57,
   }),

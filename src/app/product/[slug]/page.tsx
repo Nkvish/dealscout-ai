@@ -105,64 +105,70 @@ export default async function ProductPage({ params }: { params: Promise<{ slug: 
               Not yet listed for {COUNTRIES[country].name} — showing India pricing instead.
             </p>
           )}
-
-          {sortedOffers.length === 0 ? (
-            <p className="mt-8 text-sm text-[var(--color-slate)]">
-              No offers listed for your selected country yet.
-            </p>
-          ) : (
-            <div className="mt-8 rounded-lg border border-[var(--color-border)] overflow-x-auto">
-              <table className="w-full text-sm min-w-[640px]">
-                <thead className="bg-[var(--color-paper-dim)] text-left text-[var(--color-slate-soft)]">
-                  <tr>
-                    <th className="px-4 py-2 font-medium">Store</th>
-                    <th className="px-4 py-2 font-medium">Price</th>
-                    <th className="px-4 py-2 font-medium">Trend</th>
-                    <th className="px-4 py-2 font-medium">Discount</th>
-                    <th className="px-4 py-2 font-medium">Shipping</th>
-                    <th className="px-4 py-2 font-medium">Rating</th>
-                    <th className="px-4 py-2 font-medium"></th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {sortedOffers.map((o) => (
-                    <tr key={o.id} className="border-t border-[var(--color-border)]">
-                      <td className="px-4 py-3">{o.merchant}</td>
-                      <td className="px-4 py-3 font-mono font-semibold">{formatPrice(o.price, o.country)}</td>
-                      <td className="px-4 py-3">
-                        <PricePulse history={o.priceHistory} width={56} height={20} />
-                      </td>
-                      <td className="px-4 py-3 text-[var(--color-signal)]">{o.discountPct ? `${o.discountPct}%` : "—"}</td>
-                      <td className="px-4 py-3">{o.shipping}</td>
-                      <td className="px-4 py-3">{o.rating ? `${o.rating} ★ (${o.reviewCount?.toLocaleString()})` : "—"}</td>
-                      <td className="px-4 py-3">
-                        <DealButton product={product} offer={o} />
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
-          <p className="mt-2 text-xs text-[var(--color-slate-soft)]">
-            Each store&apos;s price trend reflects that store&apos;s own listing — a drop on one site doesn&apos;t
-            mean the others changed too.
-          </p>
-          <p className="mt-2 text-xs text-[var(--color-slate-soft)]">
-            Prices and availability may change. Please confirm the final price on the seller&apos;s website.
-          </p>
-          {sortedOffers.length > 0 && (
-            <p className="text-xs text-[var(--color-slate-soft)]">
-              Price last updated: {new Date(sortedOffers[0].lastUpdated).toLocaleString()}
-            </p>
-          )}
-          {otherMarketsCount > 0 && (
-            <p className="text-xs text-[var(--color-slate-soft)] mt-1">
-              Also listed in {otherMarketsCount} other market{otherMarketsCount !== 1 ? "s" : ""} — switch country
-              in the header to compare.
-            </p>
-          )}
         </div>
+      </div>
+
+      {/* Offers comparison — full page width so every column (including the
+          "View deal" button) is comfortably visible without horizontal
+          scrolling on typical screens; confining this to the half-width
+          grid column above was what clipped the button before. */}
+      <div className="mt-10">
+        {sortedOffers.length === 0 ? (
+          <p className="text-sm text-[var(--color-slate)]">
+            No offers listed for your selected country yet.
+          </p>
+        ) : (
+          <div className="rounded-lg border border-[var(--color-border)] overflow-x-auto">
+            <table className="w-full text-sm">
+              <thead className="bg-[var(--color-paper-dim)] text-left text-[var(--color-slate-soft)]">
+                <tr>
+                  <th className="px-4 py-2 font-medium">Store</th>
+                  <th className="px-4 py-2 font-medium">Price</th>
+                  <th className="px-4 py-2 font-medium">Trend</th>
+                  <th className="px-4 py-2 font-medium">Discount</th>
+                  <th className="px-4 py-2 font-medium">Shipping</th>
+                  <th className="px-4 py-2 font-medium">Rating</th>
+                  <th className="px-4 py-2 font-medium"></th>
+                </tr>
+              </thead>
+              <tbody>
+                {sortedOffers.map((o) => (
+                  <tr key={o.id} className="border-t border-[var(--color-border)]">
+                    <td className="px-4 py-3">{o.merchant}</td>
+                    <td className="px-4 py-3 font-mono font-semibold whitespace-nowrap">{formatPrice(o.price, o.country)}</td>
+                    <td className="px-4 py-3">
+                      <PricePulse history={o.priceHistory} width={56} height={20} />
+                    </td>
+                    <td className="px-4 py-3 text-[var(--color-signal)]">{o.discountPct ? `${o.discountPct}%` : "—"}</td>
+                    <td className="px-4 py-3 whitespace-nowrap">{o.shipping}</td>
+                    <td className="px-4 py-3 whitespace-nowrap">{o.rating ? `${o.rating} ★ (${o.reviewCount?.toLocaleString()})` : "—"}</td>
+                    <td className="px-4 py-3">
+                      <DealButton product={product} offer={o} />
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+        <p className="mt-2 text-xs text-[var(--color-slate-soft)]">
+          Each store&apos;s price trend reflects that store&apos;s own listing — a drop on one site doesn&apos;t
+          mean the others changed too.
+        </p>
+        <p className="mt-2 text-xs text-[var(--color-slate-soft)]">
+          Prices and availability may change. Please confirm the final price on the seller&apos;s website.
+        </p>
+        {sortedOffers.length > 0 && (
+          <p className="text-xs text-[var(--color-slate-soft)]">
+            Price last updated: {new Date(sortedOffers[0].lastUpdated).toLocaleString()}
+          </p>
+        )}
+        {otherMarketsCount > 0 && (
+          <p className="text-xs text-[var(--color-slate-soft)] mt-1">
+            Also listed in {otherMarketsCount} other market{otherMarketsCount !== 1 ? "s" : ""} — switch country
+            in the header to compare.
+          </p>
+        )}
       </div>
 
       {/* Specs */}
