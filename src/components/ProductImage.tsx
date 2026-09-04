@@ -1,11 +1,16 @@
 // Renders as literal inline SVG DOM content — not an <img src>, not a data
 // URI, not any external URL. There is no "loading" step at all: if this
-// component renders, the image is visible, full stop. This exists because
-// two different URL-based approaches (a hand-picked Unsplash photo ID, then
-// an external placehold.co URL, then a data: URI passed to <img src>) all
-// failed to display in practice for reasons that weren't reproducible from
-// this environment's testing. An inline SVG element removes the entire
-// class of "did the browser actually fetch/decode this" failure modes.
+// component renders, the image is visible, full stop.
+//
+// Sizing is set explicitly via inline style AND the SVG's own
+// preserveAspectRatio (the SVG-native equivalent of CSS object-fit:cover),
+// rather than relying on the Tailwind `object-cover` utility class — that
+// class targets CSS object-fit, which does not reliably apply to inline
+// <svg> elements the way it does to <img>/<video>, and depending on the
+// browser can result in the SVG computing to zero visible size even
+// though it's genuinely present in the DOM. This is the second image fix
+// attempt; the first (this same inline-SVG approach, but sized only via
+// CSS classes) apparently still didn't render.
 //
 // `src` still accepts a real http(s) URL for when actual product
 // photography is wired in later — only a bare label (no protocol) renders
@@ -41,7 +46,7 @@ export default function ProductImage({
 
   if (isRealUrl) {
     // eslint-disable-next-line @next/next/no-img-element
-    return <img src={src} alt={alt} className={className} />;
+    return <img src={src} alt={alt} className={className} style={{ display: "block", width: "100%", height: "100%" }} />;
   }
 
   const lines = wrapLabel(src);
@@ -51,7 +56,9 @@ export default function ProductImage({
   return (
     <svg
       viewBox="0 0 600 600"
+      preserveAspectRatio="xMidYMid slice"
       className={className}
+      style={{ display: "block", width: "100%", height: "100%" }}
       role="img"
       aria-label={alt}
     >
