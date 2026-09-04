@@ -7,6 +7,7 @@ import PricePulse from "@/components/PricePulse";
 import DealButton from "@/components/DealButton";
 import Breadcrumbs from "@/components/Breadcrumbs";
 import ProductCard from "@/components/ProductCard";
+import ProductImage from "@/components/ProductImage";
 import type { Metadata } from "next";
 
 export function generateStaticParams() {
@@ -26,7 +27,7 @@ export async function generateMetadata({ params }: { params: Promise<{ slug: str
       title: `${product.title} — Price Comparison`,
       description: editorial.summary,
       url: `/product/${product.slug}`,
-      images: product.images.length ? [{ url: product.images[0] }] : undefined,
+      images: /^https?:\/\//.test(product.images[0] ?? "") ? [{ url: product.images[0] }] : undefined,
     },
   };
 }
@@ -52,7 +53,7 @@ export default async function ProductPage({ params }: { params: Promise<{ slug: 
     "@type": "Product",
     name: product.title,
     brand: product.brand,
-    image: product.images,
+    image: /^https?:\/\//.test(product.images[0] ?? "") ? product.images : undefined,
     description: editorial.summary,
     offers: sortedOffers.map((o) => ({
       "@type": "Offer",
@@ -83,8 +84,7 @@ export default async function ProductPage({ params }: { params: Promise<{ slug: 
 
       <div className="grid md:grid-cols-2 gap-10">
         <div className="aspect-square bg-[var(--color-paper-dim)] rounded-lg overflow-hidden">
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src={product.images[0]} alt={product.title} className="w-full h-full object-cover" />
+          <ProductImage src={product.images[0]} alt={product.title} className="w-full h-full object-cover" />
         </div>
 
         <div>

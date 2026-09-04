@@ -19,7 +19,12 @@ export default async function SiteHeader() {
   const country = await getSelectedCountry();
 
   return (
-    <header className="border-b border-[var(--color-border)] bg-[var(--color-ink)] text-white">
+    <>
+      <div className="bg-[var(--color-amber-soft)] text-[var(--color-ink)] text-xs text-center py-1.5 px-4">
+        Demo data — product names, prices, and offers are illustrative until real affiliate accounts are connected.{" "}
+        <a href="/affiliate-disclosure" className="underline hover:no-underline">Learn more</a>
+      </div>
+      <header className="border-b border-[var(--color-border)] bg-[var(--color-ink)] text-white">
       <div className="max-w-6xl mx-auto px-4">
         <div className="flex items-center justify-between h-16 gap-4">
           <Link href="/" className="font-display text-xl tracking-tight shrink-0">
@@ -59,5 +64,6 @@ export default async function SiteHeader() {
         </div>
       </div>
     </header>
+    </>
   );
 }

@@ -145,48 +145,16 @@ function mk(spec: ProductSpec): Product {
   };
 }
 
-// Every product gets a self-contained placeholder — an inline SVG data URI
-// built with zero external network request. This is the third approach
-// tried for images: hand-picked Unsplash photo IDs broke (couldn't verify
-// them from the build environment), and an external placehold.co URL also
-// failed to load in practice despite matching their documented format —
-// most likely blocked by a network/CSP/ad-blocker somewhere in the chain,
-// which is exactly the class of failure a data: URI is immune to, since
-// the browser never makes a request for it at all. Swap for real product
-// photography once affiliate feeds are connected.
-function wrapLabel(label: string, maxCharsPerLine = 18): string[] {
-  const words = label.split(" ");
-  const lines: string[] = [];
-  let current = "";
-  for (const word of words) {
-    const candidate = current ? `${current} ${word}` : word;
-    if (candidate.length > maxCharsPerLine && current) {
-      lines.push(current);
-      current = word;
-    } else {
-      current = candidate;
-    }
-  }
-  if (current) lines.push(current);
-  return lines;
-}
-
-function escapeXml(s: string): string {
-  return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
-}
-
+// The product's "image" field stores a plain label. Rendering happens in
+// <ProductImage> (src/components/ProductImage.tsx) as literal inline SVG —
+// not an <img src>, not a data URI. Two different URL-based placeholder
+// approaches (a hand-picked Unsplash photo ID, then an external
+// placehold.co URL, then a data: URI passed to <img src>) all failed to
+// display in practice. Swap this field for a real photo URL once
+// affiliate feeds are connected — ProductImage renders real http(s) URLs
+// through a normal <img> tag automatically.
 function ph(label: string): string {
-  const lines = wrapLabel(label);
-  const lineHeight = 46;
-  const startY = 400 - ((lines.length - 1) * lineHeight) / 2;
-  const tspans = lines
-    .map((line, i) => `<tspan x="400" y="${startY + i * lineHeight}">${escapeXml(line)}</tspan>`)
-    .join("");
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="800" height="800" viewBox="0 0 800 800">
-    <rect width="800" height="800" fill="#EEECE5"/>
-    <text font-family="Georgia, serif" font-size="34" fill="#10182B" text-anchor="middle" dominant-baseline="middle">${tspans}</text>
-  </svg>`;
-  return `data:image/svg+xml,${encodeURIComponent(svg)}`;
+  return label;
 }
 
 export const mockProducts: Product[] = [

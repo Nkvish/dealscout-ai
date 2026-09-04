@@ -2,6 +2,7 @@ import Link from "next/link";
 import { Product } from "@/lib/types";
 import { lowestOfferFor } from "@/lib/mock-data";
 import { CountryCode, DEFAULT_COUNTRY, formatPrice } from "@/lib/countries";
+import ProductImage from "./ProductImage";
 
 export default function ComparisonTable({ products, country = DEFAULT_COUNTRY }: { products: Product[]; country?: CountryCode }) {
   const allAttrs = Array.from(
@@ -19,8 +20,7 @@ export default function ComparisonTable({ products, country = DEFAULT_COUNTRY }:
             <th className="text-left py-2 w-40"></th>
             {products.map((p) => (
               <th key={p.id} className="text-left py-2 px-3 align-top">
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img src={p.images[0]} alt={p.title} className="w-24 h-24 object-cover rounded-md mb-2" />
+                <ProductImage src={p.images[0]} alt={p.title} className="w-24 h-24 object-cover rounded-md mb-2" />
                 <Link href={`/product/${p.slug}`} className="font-medium hover:text-[var(--color-teal)]">
                   {p.title}
                 </Link>

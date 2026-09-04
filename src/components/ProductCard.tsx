@@ -3,6 +3,7 @@ import { Product } from "@/lib/types";
 import { lowestOfferFor } from "@/lib/mock-data";
 import { CountryCode, DEFAULT_COUNTRY, formatPrice } from "@/lib/countries";
 import PricePulse from "./PricePulse";
+import ProductImage from "./ProductImage";
 
 export default function ProductCard({
   product,
@@ -23,8 +24,7 @@ export default function ProductCard({
       className="group flex flex-col rounded-lg border border-[var(--color-border)] bg-white overflow-hidden hover:shadow-md transition-shadow"
     >
       <div className="aspect-square bg-[var(--color-paper-dim)] relative">
-        {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img
+        <ProductImage
           src={product.images[0]}
           alt={product.title}
           className="w-full h-full object-cover"
