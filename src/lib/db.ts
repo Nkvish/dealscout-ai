@@ -7,14 +7,18 @@ const globalForPrisma = globalThis as unknown as {
   pgPool?: Pool;
 };
 
+const EXAMPLE_PLACEHOLDER = "postgresql://user:password@localhost:5432/dealscout";
+
 export function resolveDatabaseUrl(): string | undefined {
+  const explicit = process.env.DATABASE_URL?.trim();
   const candidates = [
-    process.env.DATABASE_URL,
+    explicit && explicit !== EXAMPLE_PLACEHOLDER ? explicit : undefined,
     process.env.DEALSCOUNT_POSTGRES_PRISMA_URL,
     process.env.POSTGRES_PRISMA_URL,
     process.env.DEALSCOUNT_POSTGRES_URL,
     process.env.POSTGRES_URL,
     process.env.DEALSCOUNT_POSTGRES_URL_NON_POOLING,
+    explicit,
   ];
   for (const val of candidates) {
     if (val && val.trim().length > 0) return val.trim();
