@@ -11,7 +11,7 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "productSlug, merchant, and price are required" }, { status: 400 });
   }
 
-  appendClickEvent({
+  await appendClickEvent({
     productSlug: body.productSlug,
     productTitle: body.productTitle ?? body.productSlug,
     category: body.category ?? "Unknown",

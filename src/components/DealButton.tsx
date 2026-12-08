@@ -1,8 +1,17 @@
 "use client";
 
 import { Offer, Product } from "@/lib/types";
+import { CountryCode } from "@/lib/countries";
 
-export default function DealButton({ product, offer }: { product: Product; offer: Offer }) {
+export default function DealButton({
+  product,
+  offer,
+  country,
+}: {
+  product: Product;
+  offer: Offer;
+  country?: CountryCode;
+}) {
   function trackClick() {
     const payload = JSON.stringify({
       productSlug: product.slug,
@@ -10,15 +19,19 @@ export default function DealButton({ product, offer }: { product: Product; offer
       category: product.category,
       merchant: offer.merchant,
       price: offer.price,
+      country: country ?? offer.country,
     });
 
-    // sendBeacon fires-and-forgets without delaying navigation to the
-    // affiliate site; fall back to fetch(keepalive) if unsupported.
     if (navigator.sendBeacon) {
       const blob = new Blob([payload], { type: "application/json" });
       navigator.sendBeacon("/api/track-click", blob);
     } else {
-      fetch("/api/track-click", { method: "POST", headers: { "Content-Type": "application/json" }, body: payload, keepalive: true });
+      fetch("/api/track-click", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: payload,
+        keepalive: true,
+      });
     }
   }
 

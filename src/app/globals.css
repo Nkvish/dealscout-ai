@@ -3,9 +3,8 @@
 /*
   DealScout AI — design tokens
   Concept: a "market ticker" reading on deal-hunting — ink/paper contrast,
-  a signal-green for price drops, amber for trend heat, teal for the one
-  CTA accent. The signature element is the "Price Pulse" sparkline that
-  rides on every product card (see PricePulse.tsx).
+  signal-green for price drops, amber for trend heat, teal for CTA accent.
+  Includes dark mode overrides on html.dark.
 */
 
 :root {
@@ -13,6 +12,7 @@
   --color-ink-soft: #1c2740;
   --color-paper: #f7f6f2;
   --color-paper-dim: #eeece5;
+  --color-surface: #ffffff;
   --color-slate: #3e4759;
   --color-slate-soft: #6b7386;
   --color-signal: #1d8a5e;
@@ -28,11 +28,37 @@
   --font-mono: ui-monospace, "SF Mono", "Cascadia Code", monospace;
 }
 
+html.dark {
+  --color-ink: #f1f5f9;
+  --color-ink-soft: #1e293b;
+  --color-paper: #0b1120;
+  --color-paper-dim: #172033;
+  --color-surface: #111827;
+  --color-slate: #cbd5e1;
+  --color-slate-soft: #94a3b8;
+  --color-signal: #34d399;
+  --color-signal-soft: #064e3b;
+  --color-amber: #fbbf24;
+  --color-amber-soft: #451a03;
+  --color-teal: #14b8a6;
+  --color-teal-hover: #0d9488;
+  --color-border: #273247;
+}
+
+html.dark .bg-white {
+  background-color: var(--color-surface);
+}
+
+html.dark .text-black {
+  color: #f1f5f9;
+}
+
 @theme inline {
   --color-ink: var(--color-ink);
   --color-ink-soft: var(--color-ink-soft);
   --color-paper: var(--color-paper);
   --color-paper-dim: var(--color-paper-dim);
+  --color-surface: var(--color-surface);
   --color-slate: var(--color-slate);
   --color-slate-soft: var(--color-slate-soft);
   --color-signal: var(--color-signal);

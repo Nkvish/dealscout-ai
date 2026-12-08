@@ -31,6 +31,7 @@ const ALL_TYPES: AiContentType[] = [
   "SUMMARY",
   "PROS_CONS",
   "BUYING_GUIDE",
+  "BUYER_GUIDANCE",
   "FAQ",
   "META_TITLE",
   "META_DESCRIPTION",

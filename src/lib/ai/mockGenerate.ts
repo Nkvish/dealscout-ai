@@ -34,6 +34,20 @@ export function mockGenerate(type: AiContentType, attrs: VerifiedProductAttribut
     case "BUYING_GUIDE":
       return `Consider the ${attrs.title} if the ${specList} spec profile matches what you need. Before buying, compare it against alternatives in ${attrs.category} on the specs that matter most to you. [Mock content — connect OPENAI_API_KEY for a full buying guide.]`;
 
+    case "BUYER_GUIDANCE":
+      return JSON.stringify({
+        bestFor: `${attrs.category} shoppers looking for ${spec1 ?? "balanced core specs"} from ${attrs.brand}`,
+        useCases: attrs.specs.slice(0, 3).map((s) => `Optimized for ${s.attribute.toLowerCase()} (${s.value})`),
+        whoShouldBuy: [
+          `Buyers who prioritize ${spec1 ?? "verified spec reliability"}`,
+          `Shoppers comparing ${attrs.brand} options in ${attrs.category}`,
+        ],
+        whoShouldAvoid: [
+          `Buyers needing features outside the listed ${specList} specs`,
+          "Anyone who prefers testing in person before comparing online offers",
+        ],
+      });
+
     case "FAQ":
       return JSON.stringify({
         faqs: attrs.specs.slice(0, 2).map((s) => ({

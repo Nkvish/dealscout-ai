@@ -18,10 +18,10 @@ export default function CountrySelector({ current }: { current: CountryCode }) {
       value={current}
       onChange={handleChange}
       aria-label="Select country"
-      className="bg-[var(--color-ink-soft)] border border-white/10 rounded-md text-xs text-white/80 px-2 py-1.5 focus:outline-none focus:ring-2 focus:ring-[var(--color-teal)]"
+      className="bg-[#1c2740] border border-white/10 rounded-md text-xs text-white/90 px-2 py-1.5 focus:outline-none focus:ring-2 focus:ring-[var(--color-teal)]"
     >
       {Object.values(COUNTRIES).map((c) => (
-        <option key={c.code} value={c.code} className="text-black">
+        <option key={c.code} value={c.code} className="text-[#10182b] bg-white">
           {c.name}
         </option>
       ))}

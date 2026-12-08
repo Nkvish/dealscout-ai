@@ -1,10 +1,11 @@
 export const dynamic = "force-dynamic";
 
 import Link from "next/link";
-import { getAllProducts } from "@/lib/mock-data";
+import { getManagedProducts } from "@/lib/admin/catalogStore";
 import { affiliateAdapters, configuredAdapters } from "@/lib/affiliates";
 import { contentStats } from "@/lib/ai/sampleContentStats";
-import { totalClicks } from "@/lib/tracking/stats";
+import { totalClicks, totalViews } from "@/lib/tracking/stats";
+import { readNewsletterSubscribers, readPriceAlerts } from "@/lib/userEngagement";
 
 function Card({ label, value, href, tone }: { label: string; value: string | number; href: string; tone?: "amber" | "signal" }) {
   return (
@@ -24,10 +25,18 @@ function Card({ label, value, href, tone }: { label: string; value: string | num
   );
 }
 
-export default function AdminDashboard() {
-  const products = getAllProducts();
+export default async function AdminDashboard() {
+  const [products, stats, clicks, views, allAlerts, allSubs] = await Promise.all([
+    getManagedProducts(true),
+    contentStats(),
+    totalClicks(),
+    totalViews(),
+    readPriceAlerts(),
+    readNewsletterSubscribers(),
+  ]);
   const configured = configuredAdapters();
-  const stats = contentStats();
+  const alerts = allAlerts.filter((a) => a.isActive).length;
+  const subs = allSubs.length;
 
   return (
     <div>
@@ -40,7 +49,7 @@ export default function AdminDashboard() {
           tone={configured.length === 0 ? "amber" : "signal"}
         />
         <Card
-          label="AI content flagged for review"
+          label="AI content flagged"
           value={stats.flaggedItems}
           href="/admin/products"
           tone={stats.flaggedItems > 0 ? "amber" : "signal"}
@@ -49,7 +58,10 @@ export default function AdminDashboard() {
       </div>
 
       <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-10">
-        <Card label="Affiliate clicks tracked" value={totalClicks()} href="/admin/analytics" />
+        <Card label="Affiliate clicks" value={clicks} href="/admin/analytics" />
+        <Card label="Product views" value={views} href="/admin/analytics" />
+        <Card label="Active price alerts" value={alerts} href="/admin/settings" />
+        <Card label="Newsletter subscribers" value={subs} href="/admin/settings" />
       </div>
 
       <div className="rounded-lg border border-[var(--color-border)] bg-white p-6">
@@ -75,9 +87,15 @@ export default function AdminDashboard() {
             </li>
           )}
           <li className="flex items-start gap-2">
-            <span className="text-[var(--color-slate-soft)]">●</span>
-            Click-tracking and revenue reporting land in Phase 6 — the Analytics
-            tab shows the planned layout with sample data until then.
+            <span className="text-[var(--color-teal)]">●</span>
+            Configure trend sources &amp; manual keywords under{" "}
+            <Link href="/admin/trends" className="text-[var(--color-teal)] hover:underline">
+              Trends &amp; keywords
+            </Link>{" "}
+            and manage commission estimates under{" "}
+            <Link href="/admin/affiliate-programs" className="text-[var(--color-teal)] hover:underline">
+              Affiliate programs
+            </Link>.
           </li>
         </ul>
       </div>

@@ -19,6 +19,7 @@ export type AiContentType =
   | "SUMMARY"
   | "PROS_CONS"
   | "BUYING_GUIDE"
+  | "BUYER_GUIDANCE"
   | "FAQ"
   | "META_TITLE"
   | "META_DESCRIPTION"
@@ -26,9 +27,9 @@ export type AiContentType =
 
 export type GeneratedContent = {
   type: AiContentType;
-  content: string; // plain text, or JSON string for structured types (PROS_CONS, FAQ)
+  content: string; // plain text, or JSON string for structured types (PROS_CONS, FAQ, BUYER_GUIDANCE)
   generatedAt: string;
-  isApproved: false; // every new generation starts unapproved — see admin panel (Phase 5)
+  isApproved: boolean; // every new generation starts unapproved; admin can approve & persist
   flaggedForReview: boolean;
   flagReasons: string[];
 };

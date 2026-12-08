@@ -1209,3 +1209,75 @@ export function offersForCountry(product: Product, country: CountryCode): Offer[
 export function isUsingCountryFallback(product: Product, country: CountryCode): boolean {
   return offersInCountryOrIndiaFallback(product, country).usedFallback;
 }
+
+export function slugifyBrand(brand: string): string {
+  return brand
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "");
+}
+
+export type BrandSummary = {
+  name: string;
+  slug: string;
+  productCount: number;
+  categories: string[];
+};
+
+export function getAllBrands(): BrandSummary[] {
+  const bySlug = new Map<string, BrandSummary>();
+  for (const p of mockProducts) {
+    const slug = slugifyBrand(p.brand);
+    const existing = bySlug.get(slug);
+    if (existing) {
+      existing.productCount += 1;
+      if (!existing.categories.includes(p.category)) {
+        existing.categories.push(p.category);
+      }
+    } else {
+      bySlug.set(slug, {
+        name: p.brand,
+        slug,
+        productCount: 1,
+        categories: [p.category],
+      });
+    }
+  }
+  return Array.from(bySlug.values()).sort((a, b) => a.name.localeCompare(b.name));
+}
+
+export function getBrandBySlug(slug: string): BrandSummary | undefined {
+  return getAllBrands().find((b) => b.slug === slug);
+}
+
+export function getProductsByBrand(brandSlug: string): Product[] {
+  return mockProducts.filter((p) => slugifyBrand(p.brand) === brandSlug);
+}
+
+export function getBestDeals(country: CountryCode = "IN", limit = 4): Product[] {
+  return [...mockProducts]
+    .sort((a, b) => (lowestOfferFor(b, country).discountPct ?? 0) - (lowestOfferFor(a, country).discountPct ?? 0))
+    .slice(0, limit);
+}
+
+export function getPriceDropAmountPct(product: Product, country: CountryCode = "IN"): number {
+  const best = lowestOfferFor(product, country);
+  if (best.priceHistory.length < 2) return 0;
+  const first = best.priceHistory[0].price;
+  const latest = best.priceHistory[best.priceHistory.length - 1].price;
+  if (first <= 0 || latest >= first) return 0;
+  return Math.round(((first - latest) / first) * 100);
+}
+
+export function getPriceDroppedProducts(country: CountryCode = "IN", limit = 4): Product[] {
+  return [...mockProducts]
+    .filter((p) => getPriceDropAmountPct(p, country) > 0)
+    .sort((a, b) => getPriceDropAmountPct(b, country) - getPriceDropAmountPct(a, country))
+    .slice(0, limit);
+}
+
+export function getTopRatedProducts(country: CountryCode = "IN", limit = 4): Product[] {
+  return [...mockProducts]
+    .sort((a, b) => (lowestOfferFor(b, country).rating ?? 0) - (lowestOfferFor(a, country).rating ?? 0))
+    .slice(0, limit);
+}

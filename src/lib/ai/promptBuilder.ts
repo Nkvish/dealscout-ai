@@ -29,6 +29,8 @@ ${specsBlock(attrs.specs)}`;
       'Return JSON: {"pros": string[3], "cons": string[2]}. Base every point on a specific spec above.',
     BUYING_GUIDE:
       "Write a 3-4 sentence buying-guide paragraph: what kind of buyer this product suits, and what to check before buying it.",
+    BUYER_GUIDANCE:
+      'Return JSON: {"bestFor": string, "useCases": string[3], "whoShouldBuy": string[2], "whoShouldAvoid": string[2]}. Base every point strictly on the verified specifications above.',
     FAQ:
       'Return JSON: {"faqs": [{"q": string, "a": string}]} with 2-3 realistic buyer questions answerable from the specs above.',
     META_TITLE:

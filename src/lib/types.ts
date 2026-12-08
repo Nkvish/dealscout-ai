@@ -25,6 +25,8 @@ export type Offer = {
   priceHistory: PricePoint[];
 };
 
+export type ProductStatus = "DRAFT" | "PENDING_REVIEW" | "PUBLISHED" | "ARCHIVED";
+
 // Verified attributes only — title/brand/model/category/specs. Editorial
 // content (description, pros/cons, FAQ) is generated on demand from these
 // via src/lib/ai/generateProductContent.ts rather than hand-written per
@@ -41,4 +43,7 @@ export type Product = {
   specs: { group: string; attribute: string; value: string }[];
   offers: Offer[];
   trendScore: number; // 0-100, drives "Trending Now"
+  trendSources?: string[];
+  isSponsored?: boolean;
+  status?: ProductStatus;
 };

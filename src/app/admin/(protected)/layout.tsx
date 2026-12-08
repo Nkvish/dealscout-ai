@@ -11,7 +11,9 @@ const NAV = [
   { href: "/admin", label: "Dashboard" },
   { href: "/admin/products", label: "Products" },
   { href: "/admin/affiliate-programs", label: "Affiliate programs" },
+  { href: "/admin/trends", label: "Trends & keywords" },
   { href: "/admin/analytics", label: "Analytics" },
+  { href: "/admin/settings", label: "Collections & logs" },
 ];
 
 export default function AdminLayout({ children }: { children: React.ReactNode }) {
@@ -22,13 +24,13 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
         <LogoutButton />
       </div>
 
-      <div className="flex gap-6">
-        <nav className="w-44 shrink-0 space-y-1 text-sm">
+      <div className="flex flex-col md:flex-row gap-6">
+        <nav className="md:w-48 shrink-0 flex md:flex-col gap-1 overflow-x-auto text-sm">
           {NAV.map((item) => (
             <Link
               key={item.href}
               href={item.href}
-              className="block px-3 py-2 rounded-md text-[var(--color-slate)] hover:bg-[var(--color-paper-dim)]"
+              className="whitespace-nowrap px-3 py-2 rounded-md text-[var(--color-slate)] hover:bg-[var(--color-paper-dim)]"
             >
               {item.label}
             </Link>

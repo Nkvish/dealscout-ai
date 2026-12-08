@@ -7,7 +7,6 @@ generator client {
 
 datasource db {
   provider = "postgresql"
-  url      = env("DATABASE_URL")
 }
 
 // ---------- Core catalog ----------
@@ -59,6 +58,8 @@ model Product {
   categoryId      String
   category        Category               @relation(fields: [categoryId], references: [id])
   modelNumber     String?
+  trendScore      Float                  @default(50)
+  isSponsored     Boolean                @default(false)
   status          ProductStatus          @default(DRAFT)
   createdAt       DateTime               @default(now())
   updatedAt       DateTime               @updatedAt
@@ -211,14 +212,19 @@ model TrendScore {
 // ---------- AI content ----------
 
 model AiContent {
-  id          String   @id @default(cuid())
-  productId   String
-  product     Product  @relation(fields: [productId], references: [id])
-  type        AiContentType
-  content     String   @db.Text
-  isApproved  Boolean  @default(false)
-  generatedAt DateTime @default(now())
-  approvedBy  String?
+  id               String        @id @default(cuid())
+  productId        String?
+  product          Product?      @relation(fields: [productId], references: [id])
+  productSlug      String
+  type             AiContentType
+  content          String        @db.Text
+  isApproved       Boolean       @default(false)
+  flaggedForReview Boolean       @default(false)
+  flagReasons      Json?
+  generatedAt      DateTime      @default(now())
+  approvedBy       String?
+
+  @@unique([productSlug, type])
 }
 
 enum AiContentType {
@@ -226,6 +232,7 @@ enum AiContentType {
   SUMMARY
   PROS_CONS
   BUYING_GUIDE
+  BUYER_GUIDANCE
   FAQ
   META_TITLE
   META_DESCRIPTION
@@ -252,27 +259,46 @@ model ComparisonPageItem {
 // ---------- Tracking / revenue ----------
 
 model ClickEvent {
-  id        String   @id @default(cuid())
-  userId    String?
-  user      User?    @relation(fields: [userId], references: [id])
-  productId String
-  product   Product  @relation(fields: [productId], references: [id])
-  offerId   String
-  offer     Offer    @relation(fields: [offerId], references: [id])
-  country   String?
-  clickedAt DateTime @default(now())
+  id           String   @id @default(cuid())
+  userId       String?
+  user         User?    @relation(fields: [userId], references: [id])
+  productId    String?
+  product      Product? @relation(fields: [productId], references: [id])
+  offerId      String?
+  offer        Offer?   @relation(fields: [offerId], references: [id])
+  productSlug  String
+  productTitle String
+  category     String
+  merchant     String
+  price        Float
+  country      String?
+  clickedAt    DateTime @default(now())
+}
+
+model ProductViewEvent {
+  id          String   @id @default(cuid())
+  productSlug String
+  country     String   @default("IN")
+  viewedAt    DateTime @default(now())
+}
+
+model SearchQueryLog {
+  id          String   @id @default(cuid())
+  query       String
+  resultCount Int      @default(0)
+  searchedAt  DateTime @default(now())
 }
 
 model CommissionReport {
-  id           String   @id @default(cuid())
-  merchantName String
-  periodStart  DateTime
-  periodEnd    DateTime
-  clicks       Int
-  conversions  Int?
-  estRevenue   Decimal
+  id            String   @id @default(cuid())
+  merchantName  String
+  periodStart   DateTime
+  periodEnd     DateTime
+  clicks        Int
+  conversions   Int?
+  estRevenue    Decimal
   actualRevenue Decimal?
-  createdAt    DateTime @default(now())
+  createdAt     DateTime @default(now())
 }
 
 // ---------- User features ----------
@@ -290,29 +316,52 @@ model Wishlist {
 
 model PriceAlert {
   id           String   @id @default(cuid())
-  userId       String
-  user         User     @relation(fields: [userId], references: [id])
-  productId    String
-  product      Product  @relation(fields: [productId], references: [id])
+  userId       String?
+  user         User?    @relation(fields: [userId], references: [id])
+  productId    String?
+  product      Product? @relation(fields: [productId], references: [id])
+  email        String
+  productSlug  String
+  productTitle String
+  country      String   @default("IN")
   targetPrice  Decimal
   isActive     Boolean  @default(true)
   createdAt    DateTime @default(now())
 }
 
 model Newsletter {
-  id          String   @id @default(cuid())
-  email       String   @unique
+  id           String   @id @default(cuid())
+  email        String   @unique
+  country      String   @default("IN")
+  frequency    String   @default("weekly")
   subscribedAt DateTime @default(now())
-  isActive    Boolean  @default(true)
+  isActive     Boolean  @default(true)
 }
 
 model AdminAuditLog {
   id        String   @id @default(cuid())
-  userId    String
-  user      User     @relation(fields: [userId], references: [id])
+  userId    String?
+  user      User?    @relation(fields: [userId], references: [id])
+  actor     String
   action    String
   entity    String
   entityId  String?
+  detail    String?
   metadata  Json?
   createdAt DateTime @default(now())
+}
+
+model FeedJobLog {
+  id       String   @id @default(cuid())
+  jobType  String
+  merchant String
+  status   String
+  message  String
+  ranAt    DateTime @default(now())
+}
+
+model AppSetting {
+  key       String   @id
+  value     Json
+  updatedAt DateTime @updatedAt
 }
