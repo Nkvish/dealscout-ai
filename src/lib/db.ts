@@ -7,19 +7,40 @@ const globalForPrisma = globalThis as unknown as {
   pgPool?: Pool;
 };
 
+export function resolveDatabaseUrl(): string | undefined {
+  const candidates = [
+    process.env.DATABASE_URL,
+    process.env.DEALSCOUNT_POSTGRES_PRISMA_URL,
+    process.env.POSTGRES_PRISMA_URL,
+    process.env.DEALSCOUNT_POSTGRES_URL,
+    process.env.POSTGRES_URL,
+    process.env.DEALSCOUNT_POSTGRES_URL_NON_POOLING,
+  ];
+  for (const val of candidates) {
+    if (val && val.trim().length > 0) return val.trim();
+  }
+  return undefined;
+}
+
 export function isDatabaseConfigured(): boolean {
-  return Boolean(process.env.DATABASE_URL && process.env.DATABASE_URL.trim().length > 0);
+  return Boolean(resolveDatabaseUrl());
 }
 
 export function getPrisma(): PrismaClient | null {
-  if (!isDatabaseConfigured()) return null;
+  const connectionString = resolveDatabaseUrl();
+  if (!connectionString) return null;
 
   if (!globalForPrisma.prisma) {
-    const connectionString = process.env.DATABASE_URL!;
+    const needsTlsBypass =
+      connectionString.includes("supabase") ||
+      connectionString.includes("pooler.") ||
+      connectionString.includes("sslmode=require");
+
     const pool =
       globalForPrisma.pgPool ??
       new Pool({
         connectionString,
+        ...(needsTlsBypass ? { ssl: { rejectUnauthorized: false } } : {}),
       });
     globalForPrisma.pgPool = pool;
 

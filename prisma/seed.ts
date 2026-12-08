@@ -2,6 +2,14 @@
 // Run: npx tsx prisma/seed.ts
 import { readFileSync, existsSync } from "fs";
 import path from "path";
+
+try {
+  process.loadEnvFile?.(".env.local");
+} catch {}
+try {
+  process.loadEnvFile?.(".env");
+} catch {}
+
 import { getPrisma } from "../src/lib/db";
 import { getAllProducts, slugifyBrand } from "../src/lib/mock-data";
 import { ALL_CATEGORIES } from "../src/lib/categories";
