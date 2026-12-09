@@ -33,6 +33,9 @@ export default function AdminProductsClient({ rows }: { rows: ProductRow[] }) {
   const [error, setError] = useState<string | null>(null);
   const [editingLinkSlug, setEditingLinkSlug] = useState<string | null>(null);
   const [linkDraft, setLinkDraft] = useState("");
+  const [merchantDraft, setMerchantDraft] = useState("Amazon");
+  const [imageDraft, setImageDraft] = useState("");
+  const [priceDraft, setPriceDraft] = useState("");
 
   async function handleCreate(e: React.FormEvent) {
     e.preventDefault();
@@ -82,6 +85,8 @@ export default function AdminProductsClient({ rows }: { rows: ProductRow[] }) {
       removed?: boolean;
       customAffiliateUrl?: string;
       customAffiliateMerchant?: string;
+      customImageUrl?: string;
+      customPrice?: number;
     }
   ) {
     await fetch("/api/admin/products", {
@@ -238,23 +243,49 @@ export default function AdminProductsClient({ rows }: { rows: ProductRow[] }) {
                     </Link>
                     <span className="block text-xs text-[var(--color-slate-soft)]">{p.brand}</span>
                     {editingLinkSlug === p.slug && (
-                      <div className="mt-2 flex gap-1.5">
+                      <div className="mt-2 flex flex-wrap gap-1.5">
+                        <select
+                          value={merchantDraft}
+                          onChange={(e) => setMerchantDraft(e.target.value)}
+                          className="text-xs border border-[var(--color-border)] rounded px-2 py-1 bg-white"
+                        >
+                          {["Amazon", "noon", "Flipkart", "eBay", "Walmart"].map((m) => (
+                            <option key={m} value={m}>{m}</option>
+                          ))}
+                        </select>
                         <input
                           type="url"
                           value={linkDraft}
                           onChange={(e) => setLinkDraft(e.target.value)}
-                          placeholder="https://amzn.to/..."
-                          className="text-xs border border-[var(--color-border)] rounded px-2 py-1 w-52"
+                          placeholder="Affiliate link (https://amzn.to/...)"
+                          className="text-xs border border-[var(--color-border)] rounded px-2 py-1 w-48"
+                        />
+                        <input
+                          type="number"
+                          min={1}
+                          value={priceDraft}
+                          onChange={(e) => setPriceDraft(e.target.value)}
+                          placeholder="Price"
+                          className="text-xs border border-[var(--color-border)] rounded px-2 py-1 w-20 font-mono"
+                        />
+                        <input
+                          type="url"
+                          value={imageDraft}
+                          onChange={(e) => setImageDraft(e.target.value)}
+                          placeholder="Approved image URL"
+                          className="text-xs border border-[var(--color-border)] rounded px-2 py-1 w-48"
                         />
                         <button
                           type="button"
                           onClick={() =>
                             updateProduct(p.slug, {
                               customAffiliateUrl: linkDraft,
-                              customAffiliateMerchant: "Amazon",
+                              customAffiliateMerchant: merchantDraft,
+                              customImageUrl: imageDraft,
+                              customPrice: priceDraft ? Number(priceDraft) : undefined,
                             })
                           }
-                          className="text-xs bg-[var(--color-teal)] text-white px-2 py-1 rounded"
+                          className="text-xs bg-[var(--color-teal)] text-white px-2.5 py-1 rounded"
                         >
                           Save
                         </button>
@@ -309,11 +340,14 @@ export default function AdminProductsClient({ rows }: { rows: ProductRow[] }) {
                       type="button"
                       onClick={() => {
                         setEditingLinkSlug(editingLinkSlug === p.slug ? null : p.slug);
+                        setMerchantDraft("Amazon");
                         setLinkDraft(amazonOffer?.affiliateUrl ?? "");
+                        setImageDraft(/^https?:\/\//.test(p.images[0] ?? "") ? p.images[0] : "");
+                        setPriceDraft(amazonOffer ? String(amazonOffer.price) : "");
                       }}
                       className="text-[var(--color-ink)] hover:underline"
                     >
-                      Set link
+                      Edit offer/img
                     </button>
                     <Link
                       href={`/admin/products/${p.slug}/content`}

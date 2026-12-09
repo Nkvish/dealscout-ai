@@ -129,6 +129,12 @@ export async function PATCH(req: NextRequest) {
     ...(typeof body.customAffiliateMerchant === "string"
       ? { customAffiliateMerchant: body.customAffiliateMerchant.trim() || "Amazon" }
       : {}),
+    ...(typeof body.customImageUrl === "string"
+      ? { customImageUrl: body.customImageUrl.trim() || undefined }
+      : {}),
+    ...(typeof body.customPrice === "number" && Number.isFinite(body.customPrice) && body.customPrice > 0
+      ? { customPrice: body.customPrice }
+      : {}),
   };
 
   await writeCatalogOverrides(store);

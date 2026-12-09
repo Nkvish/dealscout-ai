@@ -15,6 +15,8 @@ export type ProductOverride = {
   removed?: boolean;
   customAffiliateUrl?: string;
   customAffiliateMerchant?: string;
+  customImageUrl?: string;
+  customPrice?: number;
 };
 
 export type CatalogOverridesStore = {
@@ -52,14 +54,22 @@ const DEFAULT_COLLECTIONS: ManualCollection[] = [
   },
 ];
 
-function applyAmazonPartnerTag(url: string): string {
-  const tag = process.env.AMAZON_PARTNER_TAG?.trim();
-  if (!tag) return url;
+function applyMerchantTracking(merchant: string, url: string): string {
   try {
     const parsed = new URL(url);
-    if (parsed.hostname.includes("amazon.")) {
-      parsed.searchParams.set("tag", tag);
-      return parsed.toString();
+    if (merchant === "Amazon") {
+      const tag = process.env.AMAZON_PARTNER_TAG?.trim();
+      if (tag && parsed.hostname.includes("amazon.")) {
+        parsed.searchParams.set("tag", tag);
+        return parsed.toString();
+      }
+    }
+    if (merchant === "noon") {
+      const noonId = process.env.NOON_AFFILIATE_ID?.trim();
+      if (noonId && parsed.hostname.includes("noon.")) {
+        parsed.searchParams.set("utm_source", noonId);
+        return parsed.toString();
+      }
     }
   } catch {
     // keep raw url if invalid
@@ -70,13 +80,15 @@ function applyAmazonPartnerTag(url: string): string {
 function applyOfferOverrides(offers: Offer[], ov?: ProductOverride): Offer[] {
   const targetMerchant = ov?.customAffiliateMerchant || "Amazon";
   return offers.map((o) => {
+    const updatedPrice =
+      typeof ov?.customPrice === "number" && ov.customPrice > 0 && o.merchant === targetMerchant
+        ? ov.customPrice
+        : o.price;
+
     if (ov?.customAffiliateUrl && o.merchant === targetMerchant) {
-      return { ...o, affiliateUrl: ov.customAffiliateUrl };
+      return { ...o, price: updatedPrice, affiliateUrl: ov.customAffiliateUrl };
     }
-    if (o.merchant === "Amazon") {
-      return { ...o, affiliateUrl: applyAmazonPartnerTag(o.affiliateUrl) };
-    }
-    return o;
+    return { ...o, affiliateUrl: applyMerchantTracking(o.merchant, o.affiliateUrl) };
   });
 }
 
@@ -131,6 +143,7 @@ export async function getManagedProducts(includeArchived = false): Promise<Produ
       return {
         ...p,
         title: ov?.title ?? p.title,
+        images: ov?.customImageUrl ? [ov.customImageUrl] : p.images,
         trendScore: ov?.trendScore ?? p.trendScore,
         isSponsored: ov?.isSponsored ?? p.isSponsored ?? false,
         status,
