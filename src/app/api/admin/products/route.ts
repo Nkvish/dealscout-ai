@@ -7,6 +7,7 @@ import {
   writeCatalogOverrides,
 } from "@/lib/admin/catalogStore";
 import { ALL_CATEGORIES } from "@/lib/categories";
+import { COUNTRIES, CountryCode, DEFAULT_COUNTRY, isCountryCode } from "@/lib/countries";
 import { Product, ProductStatus } from "@/lib/types";
 
 export async function GET() {
@@ -28,7 +29,10 @@ export async function POST(req: NextRequest) {
   const brand = typeof body?.brand === "string" ? body.brand.trim() : "";
   const categorySlug = typeof body?.categorySlug === "string" ? body.categorySlug : "electronics";
   const price = Number(body?.price);
-  const merchant = typeof body?.merchant === "string" ? body.merchant : "Amazon";
+  const merchant = typeof body?.merchant === "string" && body.merchant.trim() ? body.merchant.trim() : "Amazon";
+  const country: CountryCode = isCountryCode(body?.country) ? body.country : DEFAULT_COUNTRY;
+  const affiliateUrlInput = typeof body?.affiliateUrl === "string" ? body.affiliateUrl.trim() : "";
+  const imageUrlInput = typeof body?.imageUrl === "string" ? body.imageUrl.trim() : "";
   const isSponsored = Boolean(body?.isSponsored);
 
   if (!title || !brand || !Number.isFinite(price) || price <= 0) {
@@ -41,6 +45,10 @@ export async function POST(req: NextRequest) {
     .replace(/[^a-z0-9]+/g, "-")
     .replace(/^-+|-+$/g, "");
 
+  const partnerTag = process.env.AMAZON_PARTNER_TAG?.trim() || "dealscoutai-21";
+  const defaultAmazonHost = country === "US" ? "amazon.com" : country === "AE" ? "amazon.ae" : country === "SA" ? "amazon.sa" : country === "GB" ? "amazon.co.uk" : country === "DE" ? "amazon.de" : "amazon.in";
+  const resolvedUrl = affiliateUrlInput || `https://www.${defaultAmazonHost}/s?k=${encodeURIComponent(title)}&tag=${encodeURIComponent(partnerTag)}`;
+
   const newProduct: Product = {
     id: `custom-${Date.now()}`,
     slug,
@@ -49,12 +57,12 @@ export async function POST(req: NextRequest) {
     modelNumber: typeof body?.modelNumber === "string" ? body.modelNumber.trim() || undefined : undefined,
     category: cat.name,
     categorySlug: cat.slug,
-    images: [title],
+    images: [imageUrlInput || title],
     specs: [
       { group: "General", attribute: "Brand", value: brand },
       { group: "General", attribute: "Category", value: cat.name },
     ],
-    trendScore: Number(body?.trendScore) || 70,
+    trendScore: Number(body?.trendScore) || 75,
     isSponsored,
     status: "PUBLISHED",
     offers: [
@@ -63,13 +71,13 @@ export async function POST(req: NextRequest) {
         merchant,
         merchantLogo: merchant.toLowerCase().replace(/\s+/g, "-"),
         price,
-        currency: "INR",
-        country: "IN",
+        currency: COUNTRIES[country].currency,
+        country,
         discountPct: 10,
         shipping: "Free",
         deliveryEstimate: "2-3 days",
         inStock: true,
-        affiliateUrl: `https://www.amazon.in/s?k=${encodeURIComponent(title)}&tag=dealscoutai-21`,
+        affiliateUrl: resolvedUrl,
         lastUpdated: new Date().toISOString(),
         priceHistory: [
           { date: new Date(Date.now() - 20 * 86400000).toISOString().slice(0, 10), price: Math.round(price * 1.1) },
@@ -115,6 +123,12 @@ export async function PATCH(req: NextRequest) {
     ...(typeof body.isSponsored === "boolean" ? { isSponsored: body.isSponsored } : {}),
     ...(typeof body.removed === "boolean" ? { removed: body.removed } : {}),
     ...(typeof body.trendScore === "number" ? { trendScore: body.trendScore } : {}),
+    ...(typeof body.customAffiliateUrl === "string"
+      ? { customAffiliateUrl: body.customAffiliateUrl.trim() || undefined }
+      : {}),
+    ...(typeof body.customAffiliateMerchant === "string"
+      ? { customAffiliateMerchant: body.customAffiliateMerchant.trim() || "Amazon" }
+      : {}),
   };
 
   await writeCatalogOverrides(store);

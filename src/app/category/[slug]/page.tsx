@@ -1,5 +1,6 @@
 import { notFound } from "next/navigation";
 import { getAllProducts, getProductsByCategory, lowestOfferFor } from "@/lib/mock-data";
+import { getManagedProducts } from "@/lib/admin/catalogStore";
 import ProductCard from "@/components/ProductCard";
 import Breadcrumbs from "@/components/Breadcrumbs";
 import { SITE_URL } from "@/lib/seo/site";
@@ -61,7 +62,8 @@ export default async function CategoryPage({
   const { slug } = await params;
   const resolvedSearchParams = await searchParams;
   const country = await getSelectedCountry();
-  const all = getProductsByCategory(slug);
+  const managed = await getManagedProducts();
+  const all = managed.filter((p) => p.categorySlug === slug);
   if (all.length === 0) return notFound();
 
   const sort = (resolvedSearchParams.sort as SortKey) || "price-low";

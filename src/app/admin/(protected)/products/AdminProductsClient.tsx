@@ -4,6 +4,7 @@ import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ALL_CATEGORIES } from "@/lib/categories";
+import { COUNTRIES, CountryCode } from "@/lib/countries";
 import { Product, ProductStatus } from "@/lib/types";
 import { lowestOfferFor } from "@/lib/mock-data";
 
@@ -22,10 +23,16 @@ export default function AdminProductsClient({ rows }: { rows: ProductRow[] }) {
   const [brand, setBrand] = useState("");
   const [modelNumber, setModelNumber] = useState("");
   const [categorySlug, setCategorySlug] = useState(ALL_CATEGORIES[0].slug);
+  const [country, setCountry] = useState<CountryCode>("IN");
+  const [merchant, setMerchant] = useState("Amazon");
   const [price, setPrice] = useState("2999");
+  const [affiliateUrl, setAffiliateUrl] = useState("");
+  const [imageUrl, setImageUrl] = useState("");
   const [isSponsored, setIsSponsored] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [editingLinkSlug, setEditingLinkSlug] = useState<string | null>(null);
+  const [linkDraft, setLinkDraft] = useState("");
 
   async function handleCreate(e: React.FormEvent) {
     e.preventDefault();
@@ -40,7 +47,11 @@ export default function AdminProductsClient({ rows }: { rows: ProductRow[] }) {
           brand,
           modelNumber,
           categorySlug,
+          country,
+          merchant,
           price: Number(price),
+          affiliateUrl,
+          imageUrl,
           isSponsored,
         }),
       });
@@ -52,6 +63,8 @@ export default function AdminProductsClient({ rows }: { rows: ProductRow[] }) {
       setTitle("");
       setBrand("");
       setModelNumber("");
+      setAffiliateUrl("");
+      setImageUrl("");
       setShowAdd(false);
       router.refresh();
     } catch {
@@ -63,13 +76,20 @@ export default function AdminProductsClient({ rows }: { rows: ProductRow[] }) {
 
   async function updateProduct(
     slug: string,
-    patch: { status?: ProductStatus; isSponsored?: boolean; removed?: boolean }
+    patch: {
+      status?: ProductStatus;
+      isSponsored?: boolean;
+      removed?: boolean;
+      customAffiliateUrl?: string;
+      customAffiliateMerchant?: string;
+    }
   ) {
     await fetch("/api/admin/products", {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ slug, ...patch }),
     });
+    setEditingLinkSlug(null);
     router.refresh();
   }
 
@@ -81,7 +101,7 @@ export default function AdminProductsClient({ rows }: { rows: ProductRow[] }) {
           onClick={() => setShowAdd((v) => !v)}
           className="text-xs bg-[var(--color-teal)] hover:bg-[var(--color-teal-hover)] text-white px-3.5 py-2 rounded-md font-medium"
         >
-          {showAdd ? "Cancel" : "+ Add product"}
+          {showAdd ? "Cancel" : "+ Add product / affiliate link"}
         </button>
       </div>
 
@@ -123,14 +143,50 @@ export default function AdminProductsClient({ rows }: { rows: ProductRow[] }) {
                 </option>
               ))}
             </select>
+            <select
+              value={country}
+              onChange={(e) => setCountry(e.target.value as CountryCode)}
+              className="rounded border border-[var(--color-border)] px-3 py-2 bg-white"
+            >
+              {Object.values(COUNTRIES).map((c) => (
+                <option key={c.code} value={c.code}>
+                  {c.name} ({c.currency})
+                </option>
+              ))}
+            </select>
+            <select
+              value={merchant}
+              onChange={(e) => setMerchant(e.target.value)}
+              className="rounded border border-[var(--color-border)] px-3 py-2 bg-white"
+            >
+              {["Amazon", "Flipkart", "eBay", "Walmart", "AliExpress", "noon", "Myntra", "Croma"].map((m) => (
+                <option key={m} value={m}>
+                  {m}
+                </option>
+              ))}
+            </select>
             <input
               type="number"
               required
               min={1}
               value={price}
               onChange={(e) => setPrice(e.target.value)}
-              placeholder="Base price (INR)"
+              placeholder="Price"
               className="rounded border border-[var(--color-border)] px-3 py-2 font-mono"
+            />
+            <input
+              type="url"
+              value={affiliateUrl}
+              onChange={(e) => setAffiliateUrl(e.target.value)}
+              placeholder="Affiliate link (e.g. https://amzn.to/...)"
+              className="sm:col-span-2 rounded border border-[var(--color-border)] px-3 py-2"
+            />
+            <input
+              type="url"
+              value={imageUrl}
+              onChange={(e) => setImageUrl(e.target.value)}
+              placeholder="Approved product image URL (optional)"
+              className="sm:col-span-2 rounded border border-[var(--color-border)] px-3 py-2"
             />
             <label className="inline-flex items-center gap-2 px-2">
               <input
@@ -169,6 +225,7 @@ export default function AdminProductsClient({ rows }: { rows: ProductRow[] }) {
           <tbody>
             {rows.map(({ product: p, bestPrice, flagged, approved, totalContent }) => {
               const fallbackBest = bestPrice || lowestOfferFor(p).price;
+              const amazonOffer = p.offers.find((o) => o.merchant === "Amazon");
               return (
                 <tr key={p.id} className="border-t border-[var(--color-border)]">
                   <td className="px-4 py-3">
@@ -180,6 +237,29 @@ export default function AdminProductsClient({ rows }: { rows: ProductRow[] }) {
                       {p.title}
                     </Link>
                     <span className="block text-xs text-[var(--color-slate-soft)]">{p.brand}</span>
+                    {editingLinkSlug === p.slug && (
+                      <div className="mt-2 flex gap-1.5">
+                        <input
+                          type="url"
+                          value={linkDraft}
+                          onChange={(e) => setLinkDraft(e.target.value)}
+                          placeholder="https://amzn.to/..."
+                          className="text-xs border border-[var(--color-border)] rounded px-2 py-1 w-52"
+                        />
+                        <button
+                          type="button"
+                          onClick={() =>
+                            updateProduct(p.slug, {
+                              customAffiliateUrl: linkDraft,
+                              customAffiliateMerchant: "Amazon",
+                            })
+                          }
+                          className="text-xs bg-[var(--color-teal)] text-white px-2 py-1 rounded"
+                        >
+                          Save
+                        </button>
+                      </div>
+                    )}
                   </td>
                   <td className="px-4 py-3 text-xs">{p.category}</td>
                   <td className="px-4 py-3 font-mono text-xs whitespace-nowrap">
@@ -225,6 +305,16 @@ export default function AdminProductsClient({ rows }: { rows: ProductRow[] }) {
                     )}
                   </td>
                   <td className="px-4 py-3 text-xs whitespace-nowrap space-x-3">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setEditingLinkSlug(editingLinkSlug === p.slug ? null : p.slug);
+                        setLinkDraft(amazonOffer?.affiliateUrl ?? "");
+                      }}
+                      className="text-[var(--color-ink)] hover:underline"
+                    >
+                      Set link
+                    </button>
                     <Link
                       href={`/admin/products/${p.slug}/content`}
                       className="text-[var(--color-teal)] hover:underline"

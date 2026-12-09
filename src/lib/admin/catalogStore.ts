@@ -1,7 +1,7 @@
 import { getPrisma } from "@/lib/db";
 import { readLocalJson, writeLocalJson } from "@/lib/localJsonStore";
 import { getAllProducts } from "@/lib/mock-data";
-import { Product, ProductStatus } from "@/lib/types";
+import { Offer, Product, ProductStatus } from "@/lib/types";
 
 const OVERRIDES_FILE = "catalog-overrides.local.json";
 const COLLECTIONS_FILE = "collections.local.json";
@@ -13,6 +13,8 @@ export type ProductOverride = {
   title?: string;
   trendScore?: number;
   removed?: boolean;
+  customAffiliateUrl?: string;
+  customAffiliateMerchant?: string;
 };
 
 export type CatalogOverridesStore = {
@@ -49,6 +51,34 @@ const DEFAULT_COLLECTIONS: ManualCollection[] = [
     createdAt: "2026-09-01T00:00:00.000Z",
   },
 ];
+
+function applyAmazonPartnerTag(url: string): string {
+  const tag = process.env.AMAZON_PARTNER_TAG?.trim();
+  if (!tag) return url;
+  try {
+    const parsed = new URL(url);
+    if (parsed.hostname.includes("amazon.")) {
+      parsed.searchParams.set("tag", tag);
+      return parsed.toString();
+    }
+  } catch {
+    // keep raw url if invalid
+  }
+  return url;
+}
+
+function applyOfferOverrides(offers: Offer[], ov?: ProductOverride): Offer[] {
+  const targetMerchant = ov?.customAffiliateMerchant || "Amazon";
+  return offers.map((o) => {
+    if (ov?.customAffiliateUrl && o.merchant === targetMerchant) {
+      return { ...o, affiliateUrl: ov.customAffiliateUrl };
+    }
+    if (o.merchant === "Amazon") {
+      return { ...o, affiliateUrl: applyAmazonPartnerTag(o.affiliateUrl) };
+    }
+    return o;
+  });
+}
 
 export async function readCatalogOverrides(): Promise<CatalogOverridesStore> {
   const prisma = getPrisma();
@@ -104,6 +134,7 @@ export async function getManagedProducts(includeArchived = false): Promise<Produ
         trendScore: ov?.trendScore ?? p.trendScore,
         isSponsored: ov?.isSponsored ?? p.isSponsored ?? false,
         status,
+        offers: applyOfferOverrides(p.offers, ov),
       };
     })
     .filter((p): p is Product => p !== null);

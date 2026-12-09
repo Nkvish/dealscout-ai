@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { BEST_LISTS, getBestListBySlug, getProductsForBestList } from "@/lib/editorial/guidesAndLists";
+import { BEST_LISTS, getBestListBySlug } from "@/lib/editorial/guidesAndLists";
+import { getManagedProducts } from "@/lib/admin/catalogStore";
 import { lowestOfferFor } from "@/lib/mock-data";
 import { getSelectedCountry } from "@/lib/selectedCountry";
 import { formatPrice } from "@/lib/countries";
@@ -40,7 +41,10 @@ export default async function BestListPage({
   if (!list) return notFound();
 
   const country = await getSelectedCountry();
-  const products = getProductsForBestList(list);
+  const managed = await getManagedProducts();
+  const byCategory = managed.filter((p) => p.categorySlug === list.categorySlug);
+  const filtered = list.matchFilter ? byCategory.filter(list.matchFilter) : byCategory;
+  const products = [...filtered].sort((a, b) => b.trendScore - a.trendScore);
 
   const itemListJsonLd = {
     "@context": "https://schema.org",
