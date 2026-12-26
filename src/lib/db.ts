@@ -21,7 +21,7 @@ export function resolveDatabaseUrl(): string | undefined {
     explicit,
   ];
   for (const val of candidates) {
-    if (val && val.trim().length > 0) return val.trim();
+    if (val && val.trim().length > 0 && val.trim() !== "[SENSITIVE]") return val.trim();
   }
   return undefined;
 }
@@ -40,10 +40,24 @@ export function getPrisma(): PrismaClient | null {
       connectionString.includes("pooler.") ||
       connectionString.includes("sslmode=require");
 
+    let normalizedConnectionString = connectionString;
+    if (needsTlsBypass) {
+      try {
+        const parsed = new URL(connectionString);
+        // pg-connection-string treats ?sslmode=require as verify-full and overrides
+        // Pool's `ssl` option unless sslmode is removed or uselibpqcompat is set.
+        parsed.searchParams.delete("sslmode");
+        parsed.searchParams.delete("supa");
+        normalizedConnectionString = parsed.toString();
+      } catch {
+        // keep original string if URL parsing fails
+      }
+    }
+
     const pool =
       globalForPrisma.pgPool ??
       new Pool({
-        connectionString,
+        connectionString: normalizedConnectionString,
         ...(needsTlsBypass ? { ssl: { rejectUnauthorized: false } } : {}),
       });
     globalForPrisma.pgPool = pool;
