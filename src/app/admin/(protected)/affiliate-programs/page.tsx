@@ -1,6 +1,7 @@
 export const dynamic = "force-dynamic";
 
 import { affiliateAdapters } from "@/lib/affiliates";
+import { getConfiguredFeedSources } from "@/lib/affiliates/feedImporter";
 import { MERCHANTS_BY_COUNTRY } from "@/lib/merchantsByCountry";
 import { getCommissionRates } from "@/lib/tracking/commissionRates";
 import { readFeedLogs, readLinkChecks } from "@/lib/tracking/store";
@@ -82,6 +83,7 @@ export default async function AffiliateProgramsPage() {
         initialRates={rates}
         initialChecks={checks}
         initialLogs={logs}
+        feedCount={getConfiguredFeedSources().length}
       />
     </div>
   );

@@ -4,21 +4,33 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { LinkCheckRecord, FeedLogRecord } from "@/lib/tracking/store";
 
+type AutoSyncResult = {
+  trendsDiscovered: string[];
+  offersFetched: number;
+  productsUpserted: number;
+  alertsTriggered: number;
+  mode: string;
+  notes: string[];
+};
+
 export default function AffiliateAdminClient({
   merchants,
   initialRates,
   initialChecks,
   initialLogs,
+  feedCount = 0,
 }: {
   merchants: string[];
   initialRates: Record<string, number>;
   initialChecks: LinkCheckRecord[];
   initialLogs: FeedLogRecord[];
+  feedCount?: number;
 }) {
   const router = useRouter();
   const [rates, setRates] = useState<Record<string, number>>(initialRates);
   const [busy, setBusy] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [syncResult, setSyncResult] = useState<AutoSyncResult | null>(null);
 
   async function saveRates() {
     setBusy("rates");
@@ -51,6 +63,31 @@ export default function AffiliateAdminClient({
           : "Price/feed refresh run logged."
       );
       router.refresh();
+    }
+  }
+
+  async function runAutoSyncNow() {
+    setBusy("auto-sync");
+    setNotice(null);
+    setSyncResult(null);
+    try {
+      const res = await fetch("/api/cron/sync", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ countries: ["IN", "SA", "US"] }),
+      });
+      const data = await res.json();
+      if (res.ok && data.summary) {
+        setSyncResult(data.summary as AutoSyncResult);
+        setNotice(
+          `Auto-Sync finished (${data.summary.mode}): ${data.summary.productsUpserted} products synced from ${data.summary.offersFetched} offers.`
+        );
+        router.refresh();
+      } else {
+        setNotice(data.error || "Auto-Sync failed.");
+      }
+    } finally {
+      setBusy(null);
     }
   }
 
@@ -113,6 +150,14 @@ export default function AffiliateAdminClient({
           <div className="flex flex-wrap gap-2">
             <button
               type="button"
+              onClick={runAutoSyncNow}
+              disabled={busy !== null}
+              className="text-xs bg-[var(--color-teal)] hover:bg-[var(--color-teal-hover)] text-white px-3.5 py-2 rounded-md font-medium disabled:opacity-50"
+            >
+              {busy === "auto-sync" ? "Syncing…" : "Run Auto-Sync Now"}
+            </button>
+            <button
+              type="button"
               onClick={() => runAction("check-links")}
               disabled={busy !== null}
               className="text-xs bg-[var(--color-ink)] text-white px-3.5 py-2 rounded-md disabled:opacity-50"
@@ -130,7 +175,24 @@ export default function AffiliateAdminClient({
           </div>
         </div>
 
+        <p className="text-xs text-[var(--color-slate-soft)] mb-3">
+          Automated cron runs every 6 hours (<code className="bg-[var(--color-paper-dim)] px-1 rounded">/api/cron/sync</code>) ·{" "}
+          {feedCount} network feed URL(s) configured via <code className="bg-[var(--color-paper-dim)] px-1 rounded">FEED_URL_*</code> / <code className="bg-[var(--color-paper-dim)] px-1 rounded">AFFILIATE_FEEDS_JSON</code>.
+        </p>
+
         {notice && <p className="text-xs text-[var(--color-signal)] mb-4">{notice}</p>}
+
+        {syncResult && (
+          <div className="rounded border border-[var(--color-border)] bg-[var(--color-paper-dim)] p-3 mb-4 text-xs space-y-1">
+            <p>
+              <strong>Trends discovered ({syncResult.trendsDiscovered.length}):</strong>{" "}
+              {syncResult.trendsDiscovered.join(", ") || "None"}
+            </p>
+            {syncResult.notes.map((n, i) => (
+              <p key={i} className="text-[var(--color-slate)]">• {n}</p>
+            ))}
+          </div>
+        )}
 
         {initialChecks.length > 0 && (
           <div className="overflow-x-auto mb-5">

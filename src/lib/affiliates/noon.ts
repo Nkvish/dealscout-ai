@@ -1,24 +1,36 @@
+import { CountryCode } from "@/lib/countries";
 import { AffiliateAdapter, RawOffer } from "./types";
 import { appendTracking } from "./utm";
+import { fetchFeedOffers } from "./feedImporter";
 
-// noon affiliate adapter — the largest general marketplace across the
-// GCC (UAE, Saudi Arabia, Egypt). Requires an approved noon Affiliate
-// (via Admitad or noon's own program) account. noon.com serves multiple
-// country storefronts (noon.com/uae-en/, noon.com/saudi-en/) — the
-// correct storefront path must be baked into the product URL per market,
-// not just the tracking params.
+// noon affiliate adapter — GCC (UAE, Saudi Arabia).
+// Supports automated product feeds via FEED_URL_NOON / FEED_URL_NOON_AE
+// (e.g. from Admitad, ArabClicks, or DCMnetwork).
+
 export const noonAdapter: AffiliateAdapter = {
   merchantName: "noon",
+
   isConfigured() {
-    return Boolean(process.env.NOON_AFFILIATE_ID);
+    return Boolean(process.env.NOON_AFFILIATE_ID || process.env.FEED_URL_NOON || process.env.FEED_URL_NOON_AE);
   },
-  async fetchOffers(query: string): Promise<RawOffer[]> {
-    if (!this.isConfigured()) {
-      console.warn("[noonAdapter] not configured — mock mode, returning []");
+
+  async fetchOffers(query: string, country: CountryCode = "SA"): Promise<RawOffer[]> {
+    const feedUrl = country === "AE" ? process.env.FEED_URL_NOON_AE || process.env.FEED_URL_NOON : process.env.FEED_URL_NOON;
+    if (!feedUrl) {
       return [];
     }
-    throw new Error(`noon API integration not implemented yet (query: ${query})`);
+    return fetchFeedOffers(
+      {
+        merchant: "noon",
+        url: feedUrl,
+        country: country === "AE" ? "AE" : "SA",
+        currency: country === "AE" ? "AED" : "SAR",
+      },
+      query,
+      10
+    );
   },
+
   buildDeepLink(productUrl: string, subId?: string) {
     const affId = process.env.NOON_AFFILIATE_ID || "MOCK_NOON_ID";
     return appendTracking(productUrl, {

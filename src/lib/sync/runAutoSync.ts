@@ -1,0 +1,370 @@
+import { affiliateAdapters, getAdapter } from "@/lib/affiliates";
+import { fetchFeedOffers, getConfiguredFeedSources } from "@/lib/affiliates/feedImporter";
+import { generateAllContentForProduct } from "@/lib/ai/generateProductContent";
+import { saveProductContentOverride } from "@/lib/ai/sampleContentStats";
+import { readCatalogOverrides, writeCatalogOverrides } from "@/lib/admin/catalogStore";
+import { CountryCode, DEFAULT_COUNTRY, formatPrice } from "@/lib/countries";
+import { getPrisma } from "@/lib/db";
+import { slugifyBrand } from "@/lib/mock-data";
+import { appendFeedLog } from "@/lib/tracking/store";
+import { fetchGoogleTrendsRss } from "@/lib/trends/googleTrendsRss";
+import { readTrendConfig } from "@/lib/trends/sources";
+import { Product } from "@/lib/types";
+import {
+  deactivatePriceAlert,
+  readPriceAlerts,
+  sendAlertConfirmationEmail,
+} from "@/lib/userEngagement";
+import { AiContentType } from "@prisma/client";
+import { groupOffersIntoProducts, IncomingStoreOffer } from "./productMatcher";
+
+export type AutoSyncSummary = {
+  ranAt: string;
+  countriesChecked: CountryCode[];
+  trendsDiscovered: string[];
+  offersFetched: number;
+  productsUpserted: number;
+  alertsTriggered: number;
+  mode: "postgres" | "local-fallback";
+  notes: string[];
+};
+
+export async function runAutoSync(options?: {
+  countries?: CountryCode[];
+  maxKeywords?: number;
+}): Promise<AutoSyncSummary> {
+  const trendConfig = await readTrendConfig();
+  const countries: CountryCode[] =
+    options?.countries && options.countries.length > 0
+      ? options.countries
+      : [trendConfig.defaultCountry || DEFAULT_COUNTRY];
+
+  const notes: string[] = [];
+  const keywordSet = new Set<string>(
+    trendConfig.manualKeywords.map((k) => k.keyword.trim()).filter(Boolean)
+  );
+
+  // 1. Discover trending queries from Google Trends RSS (no API key needed)
+  for (const country of countries) {
+    const rssItems = await fetchGoogleTrendsRss(country, 8);
+    for (const item of rssItems) {
+      keywordSet.add(item.keyword);
+    }
+    if (rssItems.length > 0) {
+      notes.push(`Google Trends RSS (${country}): ${rssItems.length} trending keywords`);
+    }
+  }
+
+  const keywords = Array.from(keywordSet).slice(0, options?.maxKeywords ?? 10);
+  const incomingOffers: IncomingStoreOffer[] = [];
+
+  // 2. Query configured live marketplace adapters (eBay, Amazon PA-API, Flipkart, AliExpress, noon)
+  for (const adapter of affiliateAdapters) {
+    if (!adapter.isConfigured()) continue;
+    for (const country of countries) {
+      for (const kw of keywords.slice(0, 5)) {
+        try {
+          const raw = await adapter.fetchOffers(kw, country);
+          for (const offer of raw) {
+            incomingOffers.push({
+              ...offer,
+              merchant: adapter.merchantName,
+              trackedUrl: adapter.buildDeepLink(offer.productUrl, "auto-sync"),
+            });
+          }
+        } catch (err) {
+          notes.push(
+            `${adapter.merchantName} (${kw}): ${err instanceof Error ? err.message : "fetch error"}`
+          );
+        }
+      }
+    }
+  }
+
+  // 3. Import any configured Affiliate Network CSV/JSON Feeds (Admitad, Impact, ArabClicks, etc.)
+  const feedSources = getConfiguredFeedSources();
+  for (const src of feedSources) {
+    const adapter = getAdapter(src.merchant);
+    const raw = await fetchFeedOffers(src, undefined, 80);
+    for (const offer of raw) {
+      incomingOffers.push({
+        ...offer,
+        merchant: src.merchant,
+        trackedUrl: adapter ? adapter.buildDeepLink(offer.productUrl, "feed-sync") : offer.productUrl,
+      });
+    }
+    notes.push(`Feed (${src.merchant}): imported ${raw.length} offers`);
+  }
+
+  // 4. Group offers by GTIN / Model / Normalized Brand+Title
+  const matchedGroups = groupOffersIntoProducts(incomingOffers, countries[0]);
+
+  const prisma = getPrisma();
+  let productsUpserted = 0;
+  let mode: "postgres" | "local-fallback" = "local-fallback";
+
+  if (prisma && matchedGroups.length > 0) {
+    try {
+      mode = "postgres";
+      for (const grp of matchedGroups) {
+        const brandSlug = slugifyBrand(grp.brand);
+        const brand = await prisma.brand.upsert({
+          where: { slug: brandSlug },
+          update: { name: grp.brand },
+          create: { name: grp.brand, slug: brandSlug },
+        });
+
+        const category = await prisma.category.upsert({
+          where: { slug: grp.categorySlug },
+          update: {},
+          create: { name: grp.category, slug: grp.categorySlug },
+        });
+
+        const dbProduct = await prisma.product.upsert({
+          where: { slug: grp.slug },
+          update: {
+            title: grp.title,
+            brandId: brand.id,
+            categoryId: category.id,
+            modelNumber: grp.modelNumber,
+            status: "PUBLISHED",
+          },
+          create: {
+            title: grp.title,
+            slug: grp.slug,
+            brandId: brand.id,
+            categoryId: category.id,
+            modelNumber: grp.modelNumber,
+            trendScore: 80,
+            status: "PUBLISHED",
+          },
+        });
+
+        if (grp.imageUrl) {
+          const existingImg = await prisma.productImage.findFirst({
+            where: { productId: dbProduct.id, url: grp.imageUrl },
+          });
+          if (!existingImg) {
+            await prisma.productImage.create({
+              data: {
+                productId: dbProduct.id,
+                url: grp.imageUrl,
+                altText: grp.title,
+                sourceAttribution: "Official affiliate API/feed",
+                isPrimary: true,
+              },
+            });
+          }
+        }
+
+        for (const off of grp.offers) {
+          const merchant = await prisma.merchant.upsert({
+            where: { name: off.merchant },
+            update: {},
+            create: { name: off.merchant },
+          });
+
+          const existingOffer = await prisma.offer.findFirst({
+            where: {
+              productId: dbProduct.id,
+              merchantId: merchant.id,
+              country: off.country ?? countries[0],
+            },
+          });
+
+          const savedOffer = existingOffer
+            ? await prisma.offer.update({
+                where: { id: existingOffer.id },
+                data: {
+                  price: off.price,
+                  currency: off.currency,
+                  discountPct: off.discountPct,
+                  shippingInfo: off.shipping,
+                  deliveryEstimate: off.deliveryEstimate,
+                  inStock: off.inStock,
+                },
+              })
+            : await prisma.offer.create({
+                data: {
+                  productId: dbProduct.id,
+                  merchantId: merchant.id,
+                  price: off.price,
+                  currency: off.currency,
+                  discountPct: off.discountPct,
+                  shippingInfo: off.shipping,
+                  deliveryEstimate: off.deliveryEstimate,
+                  inStock: off.inStock,
+                  country: off.country ?? countries[0],
+                },
+              });
+
+          await prisma.priceHistory.create({
+            data: {
+              productId: dbProduct.id,
+              offerId: savedOffer.id,
+              price: off.price,
+            },
+          });
+
+          // Store tracked link in AffiliateLink when an AffiliateProgram exists
+          const prog = await prisma.affiliateProgram.findFirst({
+            where: { merchantId: merchant.id },
+          });
+          if (prog) {
+            await prisma.affiliateLink.upsert({
+              where: { offerId: savedOffer.id },
+              update: { deepLink: off.trackedUrl, lastCheckedAt: new Date() },
+              create: {
+                affiliateProgramId: prog.id,
+                offerId: savedOffer.id,
+                deepLink: off.trackedUrl,
+                utmSource: "dealscoutai",
+                utmMedium: "affiliate",
+                utmCampaign: "auto-sync",
+                lastCheckedAt: new Date(),
+              },
+            });
+          }
+        }
+
+        // Auto-generate AI content if missing
+        const aiCount = await prisma.aiContent.count({ where: { productSlug: grp.slug } });
+        if (aiCount === 0) {
+          const generated = await generateAllContentForProduct({
+            title: grp.title,
+            brand: grp.brand,
+            modelNumber: grp.modelNumber,
+            category: grp.category,
+            specs: [{ group: "General", attribute: "Brand", value: grp.brand }],
+          });
+          for (const g of generated) {
+            await prisma.aiContent.upsert({
+              where: {
+                productSlug_type: {
+                  productSlug: grp.slug,
+                  type: g.type as AiContentType,
+                },
+              },
+              update: {},
+              create: {
+                productId: dbProduct.id,
+                productSlug: grp.slug,
+                type: g.type as AiContentType,
+                content: g.content,
+                isApproved: !g.flaggedForReview,
+                flaggedForReview: g.flaggedForReview,
+                flagReasons: g.flagReasons,
+              },
+            });
+          }
+        }
+
+        productsUpserted += 1;
+      }
+    } catch (err) {
+      notes.push(`Postgres sync fallback: ${err instanceof Error ? err.message : "DB error"}`);
+      mode = "local-fallback";
+    }
+  }
+
+  // Fallback local/custom catalog storage if Postgres isn't active
+  if (mode === "local-fallback" && matchedGroups.length > 0) {
+    const store = await readCatalogOverrides();
+    for (const grp of matchedGroups) {
+      const asProduct: Product = {
+        id: `sync-${grp.slug}`,
+        slug: grp.slug,
+        title: grp.title,
+        brand: grp.brand,
+        modelNumber: grp.modelNumber,
+        category: grp.category,
+        categorySlug: grp.categorySlug,
+        images: [grp.imageUrl || grp.title],
+        specs: [{ group: "General", attribute: "Brand", value: grp.brand }],
+        trendScore: 80,
+        status: "PUBLISHED",
+        offers: grp.offers.map((o, idx) => ({
+          id: `so-${grp.slug}-${idx}`,
+          merchant: o.merchant,
+          merchantLogo: o.merchant.toLowerCase().replace(/\s+/g, "-"),
+          price: o.price,
+          currency: o.currency,
+          country: o.country ?? countries[0],
+          discountPct: o.discountPct,
+          shipping: o.shipping ?? "Standard",
+          deliveryEstimate: o.deliveryEstimate,
+          inStock: o.inStock,
+          rating: o.rating,
+          reviewCount: o.reviewCount,
+          affiliateUrl: o.trackedUrl,
+          lastUpdated: new Date().toISOString(),
+          priceHistory: [{ date: new Date().toISOString().slice(0, 10), price: o.price }],
+        })),
+      };
+
+      const idx = store.customProducts.findIndex((p) => p.slug === grp.slug);
+      if (idx >= 0) store.customProducts[idx] = asProduct;
+      else store.customProducts.push(asProduct);
+
+      const generated = await generateAllContentForProduct({
+        title: grp.title,
+        brand: grp.brand,
+        modelNumber: grp.modelNumber,
+        category: grp.category,
+        specs: asProduct.specs,
+      });
+      await saveProductContentOverride(grp.slug, generated);
+      productsUpserted += 1;
+    }
+    await writeCatalogOverrides(store);
+  }
+
+  // 5. Evaluate active PriceAlerts against updated offers
+  let alertsTriggered = 0;
+  const activeAlerts = (await readPriceAlerts()).filter((a) => a.isActive);
+  if (activeAlerts.length > 0 && matchedGroups.length > 0) {
+    for (const alert of activeAlerts) {
+      const grp = matchedGroups.find((g) => g.slug === alert.productSlug);
+      if (!grp) continue;
+      const matchingOffer = grp.offers
+        .filter((o) => (o.country ?? DEFAULT_COUNTRY) === alert.country && o.price <= alert.targetPrice)
+        .sort((a, b) => a.price - b.price)[0];
+
+      if (matchingOffer) {
+        const res = await sendAlertConfirmationEmail(
+          alert.email,
+          `Price drop alert: ${grp.title}`,
+          `<p><strong>${grp.title}</strong> dropped to <strong>${formatPrice(
+            matchingOffer.price,
+            alert.country
+          )}</strong> on ${matchingOffer.merchant}. <a href="${matchingOffer.trackedUrl}">View deal</a></p>`
+        );
+        if (res.sent || res.mode === "mock") {
+          await deactivatePriceAlert(alert.id);
+          alertsTriggered += 1;
+        }
+      }
+    }
+  }
+
+  await appendFeedLog({
+    jobType: "price-refresh",
+    merchant: "Auto-Sync Engine",
+    status: incomingOffers.length > 0 ? "success" : "mock",
+    message:
+      incomingOffers.length > 0
+        ? `Discovered ${keywords.length} trends, synced ${productsUpserted} products (${incomingOffers.length} offers)`
+        : `Discovered ${keywords.length} Google Trends keywords; add API keys or FEED_URL_* to import live offers`,
+  });
+
+  return {
+    ranAt: new Date().toISOString(),
+    countriesChecked: countries,
+    trendsDiscovered: keywords,
+    offersFetched: incomingOffers.length,
+    productsUpserted,
+    alertsTriggered,
+    mode,
+    notes,
+  };
+}

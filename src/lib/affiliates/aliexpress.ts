@@ -1,10 +1,20 @@
+import { createHash } from "crypto";
 import { AffiliateAdapter, RawOffer } from "./types";
 import { appendTracking } from "./utm";
 
-// AliExpress Affiliate (Portals) adapter. Requires an approved AliExpress
-// affiliate account with an App Key/Secret pair and a tracking ID, used to
-// sign requests to the AliExpress Affiliate API (product query + link
-// generation endpoints).
+// AliExpress Affiliate (Portals) adapter.
+
+type AliProduct = {
+  product_id: number;
+  product_title?: string;
+  product_main_image_url?: string;
+  target_sale_price?: string;
+  target_sale_price_currency?: string;
+  discount?: string;
+  evaluate_rate?: string;
+  promotion_link?: string;
+  product_detail_url?: string;
+};
 
 export const aliexpressAdapter: AffiliateAdapter = {
   merchantName: "AliExpress",
@@ -22,10 +32,57 @@ export const aliexpressAdapter: AffiliateAdapter = {
       console.warn("[aliexpressAdapter] not configured — mock mode, returning []");
       return [];
     }
-    // TODO: call aliexpress.affiliate.product.query with an MD5/HMAC-signed
-    // request built from ALIEXPRESS_APP_KEY/APP_SECRET, then
-    // aliexpress.affiliate.link.generate to build the tracked deep link.
-    throw new Error(`AliExpress Affiliate API integration not implemented yet (query: ${query})`);
+
+    const appKey = process.env.ALIEXPRESS_APP_KEY!;
+    const secret = process.env.ALIEXPRESS_APP_SECRET!;
+    const params: Record<string, string> = {
+      app_key: appKey,
+      method: "aliexpress.affiliate.product.query",
+      sign_method: "md5",
+      timestamp: new Date().toISOString().replace("T", " ").slice(0, 19),
+      format: "json",
+      v: "2.0",
+      keywords: query,
+      page_size: "6",
+      tracking_id: process.env.ALIEXPRESS_TRACKING_ID!,
+    };
+
+    const sorted = Object.keys(params)
+      .sort()
+      .map((k) => `${k}${params[k]}`)
+      .join("");
+    params.sign = createHash("md5")
+      .update(`${secret}${sorted}${secret}`, "utf8")
+      .digest("hex")
+      .toUpperCase();
+
+    const qs = new URLSearchParams(params).toString();
+    const res = await fetch(`https://api-sg.aliexpress.com/sync?${qs}`);
+    if (!res.ok) {
+      throw new Error(`AliExpress API failed (${res.status})`);
+    }
+    const json = (await res.json()) as {
+      aliexpress_affiliate_product_query_response?: {
+        resp_result?: { result?: { products?: { product?: AliProduct[] } } };
+      };
+    };
+    const items =
+      json.aliexpress_affiliate_product_query_response?.resp_result?.result?.products?.product ?? [];
+
+    return items
+      .filter((it) => it.target_sale_price && (it.promotion_link || it.product_detail_url))
+      .map((it) => ({
+        externalId: String(it.product_id),
+        title: it.product_title,
+        imageUrl: it.product_main_image_url,
+        price: Number(it.target_sale_price),
+        currency: it.target_sale_price_currency || "USD",
+        country: "DE" as const,
+        discountPct: it.discount ? Number(it.discount.replace(/[^0-9.]/g, "")) || undefined : undefined,
+        shipping: "Standard",
+        inStock: true,
+        productUrl: it.promotion_link || it.product_detail_url!,
+      }));
   },
 
   buildDeepLink(productUrl: string, subId?: string) {

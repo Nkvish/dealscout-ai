@@ -1,10 +1,5 @@
 import Link from "next/link";
-import {
-  getBestDeals,
-  getPriceDroppedProducts,
-  getTopRatedProducts,
-  lowestOfferFor,
-} from "@/lib/mock-data";
+import { getPriceDropAmountPct, lowestOfferFor } from "@/lib/mock-data";
 import { getManagedProducts } from "@/lib/admin/catalogStore";
 import { ALL_CATEGORIES } from "@/lib/categories";
 import { BEST_LISTS, BUYING_GUIDES } from "@/lib/editorial/guidesAndLists";
@@ -20,9 +15,16 @@ export default async function HomePage() {
   const country = await getSelectedCountry();
   const all = await getManagedProducts();
   const trending = [...all].sort((a, b) => b.trendScore - a.trendScore).slice(0, 8);
-  const bestDeals = getBestDeals(country, 4);
-  const priceDrops = getPriceDroppedProducts(country, 4);
-  const topRated = getTopRatedProducts(country, 4);
+  const bestDeals = [...all]
+    .sort((a, b) => (lowestOfferFor(b, country).discountPct ?? 0) - (lowestOfferFor(a, country).discountPct ?? 0))
+    .slice(0, 4);
+  const priceDrops = [...all]
+    .filter((p) => getPriceDropAmountPct(p, country) > 0)
+    .sort((a, b) => getPriceDropAmountPct(b, country) - getPriceDropAmountPct(a, country))
+    .slice(0, 4);
+  const topRated = [...all]
+    .sort((a, b) => (lowestOfferFor(b, country).rating ?? 0) - (lowestOfferFor(a, country).rating ?? 0))
+    .slice(0, 4);
 
   const jsonLd = {
     "@context": "https://schema.org",

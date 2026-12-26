@@ -1,3 +1,4 @@
+import { CountryCode, isCountryCode } from "@/lib/countries";
 import { getPrisma } from "@/lib/db";
 import { readLocalJson, writeLocalJson } from "@/lib/localJsonStore";
 import { getAllProducts } from "@/lib/mock-data";
@@ -131,9 +132,90 @@ export async function writeCatalogOverrides(store: CatalogOverridesStore): Promi
   writeLocalJson(OVERRIDES_FILE, store);
 }
 
+async function loadDatabaseProducts(): Promise<Product[]> {
+  const prisma = getPrisma();
+  if (!prisma) return [];
+  try {
+    const rows = await prisma.product.findMany({
+      include: {
+        brand: true,
+        category: true,
+        images: true,
+        specifications: true,
+        offers: {
+          include: {
+            merchant: true,
+            affiliateLink: true,
+            priceHistory: { orderBy: { recordedAt: "asc" }, take: 10 },
+          },
+        },
+      },
+      orderBy: { trendScore: "desc" },
+    });
+
+    return rows
+      .filter((r) => r.offers.length > 0)
+      .map((r): Product => ({
+        id: r.id,
+        slug: r.slug,
+        title: r.title,
+        brand: r.brand?.name || "Featured",
+        modelNumber: r.modelNumber ?? undefined,
+        category: r.category.name,
+        categorySlug: r.category.slug,
+        images: r.images.length > 0 ? r.images.map((img) => img.url) : [r.title],
+        specs:
+          r.specifications.length > 0
+            ? r.specifications.map((s) => ({
+                group: s.group || "General",
+                attribute: s.attribute,
+                value: s.value,
+              }))
+            : [{ group: "General", attribute: "Brand", value: r.brand?.name || "Featured" }],
+        trendScore: Math.round(r.trendScore),
+        isSponsored: r.isSponsored,
+        status: r.status as ProductStatus,
+        offers: r.offers.map((o) => {
+          const cCode: CountryCode = isCountryCode(o.country) ? o.country : "IN";
+          return {
+            id: o.id,
+            merchant: o.merchant.name,
+            merchantLogo: o.merchant.name.toLowerCase().replace(/\s+/g, "-"),
+            price: Number(o.price),
+            currency: o.currency,
+            country: cCode,
+            discountPct: o.discountPct ?? undefined,
+            shipping: o.shippingInfo || "Standard",
+            deliveryEstimate: o.deliveryEstimate ?? undefined,
+            inStock: o.inStock,
+            affiliateUrl:
+              o.affiliateLink?.deepLink ||
+              `https://www.google.com/search?q=${encodeURIComponent(r.title)}`,
+            lastUpdated: o.lastUpdated.toISOString(),
+            priceHistory:
+              o.priceHistory.length > 0
+                ? o.priceHistory.map((pt) => ({
+                    date: pt.recordedAt.toISOString().slice(0, 10),
+                    price: Number(pt.price),
+                  }))
+                : [{ date: o.lastUpdated.toISOString().slice(0, 10), price: Number(o.price) }],
+          };
+        }),
+      }));
+  } catch {
+    return [];
+  }
+}
+
 export async function getManagedProducts(includeArchived = false): Promise<Product[]> {
-  const store = await readCatalogOverrides();
-  const combined = [...getAllProducts(), ...store.customProducts];
+  const [store, dbProducts] = await Promise.all([readCatalogOverrides(), loadDatabaseProducts()]);
+  // Prefer DB rows when present for a slug, otherwise include mock/custom catalog items
+  const bySlug = new Map<string, Product>();
+  for (const p of getAllProducts()) bySlug.set(p.slug, p);
+  for (const p of store.customProducts) bySlug.set(p.slug, p);
+  for (const p of dbProducts) bySlug.set(p.slug, p);
+
+  const combined = Array.from(bySlug.values());
   return combined
     .map((p): Product | null => {
       const ov = store.overrides[p.slug];

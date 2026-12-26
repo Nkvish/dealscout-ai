@@ -25,9 +25,9 @@ export type TrendSourceInfo = {
 export const TREND_SOURCES: TrendSourceInfo[] = [
   {
     id: "google_trends",
-    label: "Google Trends",
-    description: "Search-interest velocity across regional query volume",
-    isConfigured: () => Boolean(process.env.GOOGLE_TRENDS_API_KEY),
+    label: "Google Trends (RSS)",
+    description: "Official public Google Trends daily RSS per country (no key needed)",
+    isConfigured: () => true,
   },
   {
     id: "google_shopping",
