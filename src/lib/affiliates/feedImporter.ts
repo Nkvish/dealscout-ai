@@ -20,6 +20,11 @@ const ENV_FEED_MAP: { env: string; merchant: string; country: CountryCode; curre
   { env: "FEED_URL_RELIANCE_DIGITAL", merchant: "Reliance Digital", country: "IN", currency: "INR" },
   { env: "FEED_URL_SNAPDEAL", merchant: "Snapdeal", country: "IN", currency: "INR" },
   { env: "FEED_URL_WALMART", merchant: "Walmart", country: "US", currency: "USD" },
+  { env: "FEED_URL_ALIEXPRESS", merchant: "AliExpress", country: "SA", currency: "USD" },
+  { env: "FEED_URL_IHERB", merchant: "iHerb", country: "SA", currency: "USD" },
+  { env: "FEED_URL_CANON", merchant: "Canon", country: "SA", currency: "USD" },
+  { env: "FEED_URL_REEBOK", merchant: "Reebok", country: "SA", currency: "USD" },
+  { env: "FEED_URL_ALIBABA", merchant: "Alibaba", country: "SA", currency: "USD" },
 ];
 
 export function getConfiguredFeedSources(): AffiliateFeedSource[] {
@@ -61,7 +66,7 @@ export function getConfiguredFeedSources(): AffiliateFeedSource[] {
   return sources;
 }
 
-function parseCsvLine(line: string): string[] {
+function parseCsvLine(line: string, delimiter: string): string[] {
   const cells: string[] = [];
   let current = "";
   let inQuotes = false;
@@ -75,7 +80,7 @@ function parseCsvLine(line: string): string[] {
       } else {
         inQuotes = !inQuotes;
       }
-    } else if (ch === "," && !inQuotes) {
+    } else if (ch === delimiter && !inQuotes) {
       cells.push(current.trim());
       current = "";
     } else {
@@ -89,15 +94,54 @@ function parseCsvLine(line: string): string[] {
 function parseCsvRows(text: string): Record<string, string>[] {
   const lines = text.split(/\r?\n/).filter((l) => l.trim().length > 0);
   if (lines.length < 2) return [];
-  const headers = parseCsvLine(lines[0]).map((h) => h.toLowerCase());
+  const headerLine = lines[0];
+  // Admitad CSV exports frequently use semicolons instead of commas
+  const delimiter =
+    (headerLine.match(/;/g)?.length ?? 0) > (headerLine.match(/,/g)?.length ?? 0) ? ";" : ",";
+  const headers = parseCsvLine(headerLine, delimiter).map((h) => h.toLowerCase());
   const rows: Record<string, string>[] = [];
 
   for (let i = 1; i < lines.length; i++) {
-    const vals = parseCsvLine(lines[i]);
+    const vals = parseCsvLine(lines[i], delimiter);
     const row: Record<string, string> = {};
     headers.forEach((h, idx) => {
       row[h] = vals[idx] ?? "";
     });
+    rows.push(row);
+  }
+  return rows;
+}
+
+function decodeXml(s: string): string {
+  return s
+    .replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, "$1")
+    .replace(/&amp;/g, "&")
+    .replace(/&lt;/g, "<")
+    .replace(/&gt;/g, ">")
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;/g, "'")
+    .trim();
+}
+
+function parseXmlOffers(text: string): Record<string, string>[] {
+  const blocks =
+    text.match(/<offer\b[^>]*>[\s\S]*?<\/offer>/gi) ??
+    text.match(/<item\b[^>]*>[\s\S]*?<\/item>/gi) ??
+    [];
+  const rows: Record<string, string>[] = [];
+  for (const block of blocks.slice(0, 200)) {
+    const row: Record<string, string> = {};
+    const idMatch = block.match(/<(?:offer|item)[^>]*\bid=["']([^"']+)["']/i);
+    if (idMatch) row.id = idMatch[1];
+
+    const availableMatch = block.match(/available=["']([^"']+)["']/i);
+    if (availableMatch) row.in_stock = availableMatch[1];
+
+    const tagMatches = block.matchAll(/<([a-zA-Z0-9_:-]+)(?:\s[^>]*)?>([\s\S]*?)<\/\1>/g);
+    for (const m of tagMatches) {
+      const key = m[1].toLowerCase().replace(/^g:/, "");
+      if (!row[key]) row[key] = decodeXml(m[2]);
+    }
     rows.push(row);
   }
   return rows;
@@ -131,14 +175,14 @@ function normalizeFeedItem(
   const price = rawPrice ? Number(rawPrice.replace(/[^0-9.]/g, "")) : NaN;
   if (!title || !url || !Number.isFinite(price) || price <= 0) return null;
 
-  const oldPriceRaw = pick(item, ["old_price", "mrp", "original_price", "list_price"]);
+  const oldPriceRaw = pick(item, ["oldprice", "old_price", "mrp", "original_price", "list_price"]);
   const oldPrice = oldPriceRaw ? Number(oldPriceRaw.replace(/[^0-9.]/g, "")) : NaN;
   const discountPct =
     Number.isFinite(oldPrice) && oldPrice > price
       ? Math.round(((oldPrice - price) / oldPrice) * 100)
       : undefined;
 
-  const stockRaw = pick(item, ["in_stock", "inStock", "availability", "stock"]);
+  const stockRaw = pick(item, ["in_stock", "inStock", "availability", "stock", "available"]);
   const inStock = stockRaw
     ? !/out|false|0|unavailable/i.test(stockRaw)
     : true;
@@ -149,13 +193,13 @@ function normalizeFeedItem(
   return {
     externalId: pick(item, ["id", "sku", "external_id", "offer_id"]) || `${source.merchant}-${title.slice(0, 24)}`,
     title,
-    brand: pick(item, ["brand", "manufacturer", "vendor"]) || "Generic",
+    brand: pick(item, ["brand", "vendor", "manufacturer"]) || "Generic",
     modelNumber: pick(item, ["model", "model_number", "mpn", "sku"]),
     gtin: pick(item, ["gtin", "ean", "upc", "barcode"]),
-    category: pick(item, ["category", "category_name"]),
-    imageUrl: pick(item, ["image_url", "image", "picture", "thumbnail", "imageUrl"]),
+    category: pick(item, ["category", "category_name", "categoryid"]),
+    imageUrl: pick(item, ["image_url", "image", "picture", "image_link", "thumbnail", "imageUrl"]),
     price,
-    currency: pick(item, ["currency"]) || source.currency,
+    currency: pick(item, ["currency", "currencyid"]) || source.currency,
     country: source.country,
     discountPct,
     shipping: pick(item, ["shipping", "shipping_info"]) || "Standard",
@@ -168,7 +212,8 @@ function normalizeFeedItem(
 }
 
 /**
- * Downloads and parses a CSV or JSON product feed (Admitad, Impact, ArabClicks, CJ, Awin, etc.).
+ * Downloads and parses CSV (comma or semicolon), JSON, or XML/YML product feeds
+ * (Admitad, Impact, ArabClicks, CJ, Awin, etc.).
  */
 export async function fetchFeedOffers(
   source: AffiliateFeedSource,
@@ -177,7 +222,7 @@ export async function fetchFeedOffers(
 ): Promise<RawOffer[]> {
   try {
     const res = await fetch(source.url, {
-      headers: { Accept: "application/json, text/csv, text/plain" },
+      headers: { Accept: "application/json, text/csv, application/xml, text/xml, text/plain" },
       cache: "no-store",
     });
     if (!res.ok) {
@@ -187,9 +232,10 @@ export async function fetchFeedOffers(
 
     const contentType = res.headers.get("content-type") || "";
     const text = await res.text();
+    const trimmed = text.trimStart();
     let records: Record<string, unknown>[] = [];
 
-    if (contentType.includes("json") || text.trimStart().startsWith("[") || text.trimStart().startsWith("{")) {
+    if (contentType.includes("json") || trimmed.startsWith("[") || trimmed.startsWith("{")) {
       const parsed = JSON.parse(text) as unknown;
       if (Array.isArray(parsed)) {
         records = parsed as Record<string, unknown>[];
@@ -198,6 +244,8 @@ export async function fetchFeedOffers(
         const arr = obj.products ?? obj.items ?? obj.offers ?? obj.data ?? [];
         if (Array.isArray(arr)) records = arr as Record<string, unknown>[];
       }
+    } else if (contentType.includes("xml") || trimmed.startsWith("<")) {
+      records = parseXmlOffers(text);
     } else {
       records = parseCsvRows(text);
     }
