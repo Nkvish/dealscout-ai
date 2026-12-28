@@ -20,25 +20,38 @@ const ENV_FEED_MAP: { env: string; merchant: string; country: CountryCode; curre
   { env: "FEED_URL_RELIANCE_DIGITAL", merchant: "Reliance Digital", country: "IN", currency: "INR" },
   { env: "FEED_URL_SNAPDEAL", merchant: "Snapdeal", country: "IN", currency: "INR" },
   { env: "FEED_URL_WALMART", merchant: "Walmart", country: "US", currency: "USD" },
-  { env: "FEED_URL_ALIEXPRESS", merchant: "AliExpress", country: "SA", currency: "USD" },
-  { env: "FEED_URL_IHERB", merchant: "iHerb", country: "SA", currency: "USD" },
-  { env: "FEED_URL_CANON", merchant: "Canon", country: "SA", currency: "USD" },
-  { env: "FEED_URL_REEBOK", merchant: "Reebok", country: "SA", currency: "USD" },
-  { env: "FEED_URL_ALIBABA", merchant: "Alibaba", country: "SA", currency: "USD" },
+  { env: "FEED_URL_ALIEXPRESS", merchant: "AliExpress", country: "SA", currency: "SAR" },
+  { env: "FEED_URL_IHERB", merchant: "iHerb", country: "SA", currency: "SAR" },
+  { env: "FEED_URL_CANON", merchant: "Canon", country: "SA", currency: "SAR" },
+  { env: "FEED_URL_REEBOK", merchant: "Reebok", country: "SA", currency: "SAR" },
+  { env: "FEED_URL_ALIBABA", merchant: "Alibaba", country: "SA", currency: "SAR" },
 ];
+
+const COUNTRY_BY_CURRENCY: Record<string, CountryCode> = {
+  INR: "IN",
+  SAR: "SA",
+  AED: "AE",
+  USD: "US",
+  GBP: "GB",
+  EUR: "DE",
+};
 
 export function getConfiguredFeedSources(): AffiliateFeedSource[] {
   const sources: AffiliateFeedSource[] = [];
 
   for (const entry of ENV_FEED_MAP) {
-    const url = process.env[entry.env]?.trim();
-    if (url) {
-      sources.push({
-        merchant: entry.merchant,
-        url,
-        country: entry.country,
-        currency: entry.currency,
-      });
+    const raw = process.env[entry.env]?.trim();
+    if (raw) {
+      // Allow multiple space/newline-separated URLs in a single FEED_URL_* env var
+      const urls = raw.split(/\s+/).filter((u) => /^https?:\/\//i.test(u));
+      for (const url of urls) {
+        sources.push({
+          merchant: entry.merchant,
+          url,
+          country: entry.country,
+          currency: entry.currency,
+        });
+      }
     }
   }
 
@@ -52,8 +65,8 @@ export function getConfiguredFeedSources(): AffiliateFeedSource[] {
             sources.push({
               merchant: item.merchant,
               url: item.url,
-              country: item.country || "IN",
-              currency: item.currency || "INR",
+              country: item.country || "SA",
+              currency: item.currency || "SAR",
             });
           }
         }
@@ -95,7 +108,6 @@ function parseCsvRows(text: string): Record<string, string>[] {
   const lines = text.split(/\r?\n/).filter((l) => l.trim().length > 0);
   if (lines.length < 2) return [];
   const headerLine = lines[0];
-  // Admitad CSV exports frequently use semicolons instead of commas
   const delimiter =
     (headerLine.match(/;/g)?.length ?? 0) > (headerLine.match(/,/g)?.length ?? 0) ? ";" : ",";
   const headers = parseCsvLine(headerLine, delimiter).map((h) => h.toLowerCase());
@@ -123,15 +135,23 @@ function decodeXml(s: string): string {
     .trim();
 }
 
-function parseXmlOffers(text: string): Record<string, string>[] {
+function parseXmlOffers(text: string, limit: number): Record<string, string>[] {
+  // Build YML <category id="...">Name</category> map if present
+  const categoryMap = new Map<string, string>();
+  for (const cm of text.matchAll(/<category\s+[^>]*id=["']([^"']+)["'][^>]*>([\s\S]*?)<\/category>/gi)) {
+    categoryMap.set(cm[1], decodeXml(cm[2]));
+  }
+
   const blocks =
     text.match(/<offer\b[^>]*>[\s\S]*?<\/offer>/gi) ??
+    text.match(/<entry\b[^>]*>[\s\S]*?<\/entry>/gi) ??
     text.match(/<item\b[^>]*>[\s\S]*?<\/item>/gi) ??
     [];
+
   const rows: Record<string, string>[] = [];
-  for (const block of blocks.slice(0, 200)) {
+  for (const block of blocks.slice(0, limit)) {
     const row: Record<string, string> = {};
-    const idMatch = block.match(/<(?:offer|item)[^>]*\bid=["']([^"']+)["']/i);
+    const idMatch = block.match(/<(?:offer|entry|item)[^>]*\bid=["']([^"']+)["']/i);
     if (idMatch) row.id = idMatch[1];
 
     const availableMatch = block.match(/available=["']([^"']+)["']/i);
@@ -141,6 +161,10 @@ function parseXmlOffers(text: string): Record<string, string>[] {
     for (const m of tagMatches) {
       const key = m[1].toLowerCase().replace(/^g:/, "");
       if (!row[key]) row[key] = decodeXml(m[2]);
+    }
+
+    if (!row.category_name && row.categoryid && categoryMap.has(row.categoryid)) {
+      row.category_name = categoryMap.get(row.categoryid)!;
     }
     rows.push(row);
   }
@@ -175,6 +199,10 @@ function normalizeFeedItem(
   const price = rawPrice ? Number(rawPrice.replace(/[^0-9.]/g, "")) : NaN;
   if (!title || !url || !Number.isFinite(price) || price <= 0) return null;
 
+  const inlineCurrency = rawPrice?.match(/\b([A-Z]{3})\b/)?.[1];
+  const currency = pick(item, ["currency", "currencyid"]) || inlineCurrency || source.currency;
+  const resolvedCountry = COUNTRY_BY_CURRENCY[currency.toUpperCase()] ?? source.country;
+
   const oldPriceRaw = pick(item, ["oldprice", "old_price", "mrp", "original_price", "list_price"]);
   const oldPrice = oldPriceRaw ? Number(oldPriceRaw.replace(/[^0-9.]/g, "")) : NaN;
   const discountPct =
@@ -193,14 +221,14 @@ function normalizeFeedItem(
   return {
     externalId: pick(item, ["id", "sku", "external_id", "offer_id"]) || `${source.merchant}-${title.slice(0, 24)}`,
     title,
-    brand: pick(item, ["brand", "vendor", "manufacturer"]) || "Generic",
+    brand: pick(item, ["brand", "vendor", "manufacturer"]) || source.merchant,
     modelNumber: pick(item, ["model", "model_number", "mpn", "sku"]),
     gtin: pick(item, ["gtin", "ean", "upc", "barcode"]),
-    category: pick(item, ["category", "category_name", "categoryid"]),
+    category: pick(item, ["category_name", "product_type", "category", "categoryid"]),
     imageUrl: pick(item, ["image_url", "image", "picture", "image_link", "thumbnail", "imageUrl"]),
     price,
-    currency: pick(item, ["currency", "currencyid"]) || source.currency,
-    country: source.country,
+    currency,
+    country: resolvedCountry,
     discountPct,
     shipping: pick(item, ["shipping", "shipping_info"]) || "Standard",
     deliveryEstimate: pick(item, ["delivery_estimate", "delivery"]) || undefined,
@@ -211,14 +239,40 @@ function normalizeFeedItem(
   };
 }
 
+async function readFeedPrefix(res: Response, maxBytes = 2_500_000, targetBlocks = 120): Promise<string> {
+  if (!res.body) return res.text();
+  const reader = res.body.getReader();
+  const decoder = new TextDecoder();
+  let text = "";
+  let byteCount = 0;
+
+  try {
+    while (byteCount < maxBytes) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      byteCount += value.byteLength;
+      text += decoder.decode(value, { stream: true });
+
+      const closingTags = text.match(/<\/(?:offer|entry|item)>/gi)?.length ?? 0;
+      if (closingTags >= targetBlocks) {
+        break;
+      }
+    }
+    text += decoder.decode();
+  } finally {
+    await reader.cancel().catch(() => {});
+  }
+  return text;
+}
+
 /**
- * Downloads and parses CSV (comma or semicolon), JSON, or XML/YML product feeds
- * (Admitad, Impact, ArabClicks, CJ, Awin, etc.).
+ * Streams and parses CSV (comma or semicolon), JSON, or XML/YML/Atom product feeds
+ * (Admitad, Impact, ArabClicks, CJ, Awin, etc.) without timing out on huge catalogs.
  */
 export async function fetchFeedOffers(
   source: AffiliateFeedSource,
   queryFilter?: string,
-  limit = 100
+  limit = 40
 ): Promise<RawOffer[]> {
   try {
     const res = await fetch(source.url, {
@@ -231,7 +285,7 @@ export async function fetchFeedOffers(
     }
 
     const contentType = res.headers.get("content-type") || "";
-    const text = await res.text();
+    const text = await readFeedPrefix(res, 2_500_000, Math.max(limit * 3, 120));
     const trimmed = text.trimStart();
     let records: Record<string, unknown>[] = [];
 
@@ -245,7 +299,7 @@ export async function fetchFeedOffers(
         if (Array.isArray(arr)) records = arr as Record<string, unknown>[];
       }
     } else if (contentType.includes("xml") || trimmed.startsWith("<")) {
-      records = parseXmlOffers(text);
+      records = parseXmlOffers(text, limit * 2);
     } else {
       records = parseCsvRows(text);
     }

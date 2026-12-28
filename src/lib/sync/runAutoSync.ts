@@ -81,16 +81,24 @@ export async function runAutoSync(options?: {
     }
   }
 
-  // 3. Import any configured Affiliate Network CSV/JSON Feeds (Admitad, Impact, ArabClicks, etc.)
+  // 3. Import any configured Affiliate Network CSV/JSON/XML Feeds (Admitad, Impact, ArabClicks, etc.)
   const feedSources = getConfiguredFeedSources();
   for (const src of feedSources) {
     const adapter = getAdapter(src.merchant);
-    const raw = await fetchFeedOffers(src, undefined, 80);
+    const raw = await fetchFeedOffers(src, undefined, 25);
     for (const offer of raw) {
+      // Admitad / network feed links already embed full affiliate tracking (/g/ or export redirects)
+      const isAlreadyTracked =
+        /\/g\/|admitad|rzekl|dhwnh|ficca2021|tjzuh|impact|sjv\.io|dpbolvw|anrdoezrs/i.test(
+          offer.productUrl
+        );
       incomingOffers.push({
         ...offer,
         merchant: src.merchant,
-        trackedUrl: adapter ? adapter.buildDeepLink(offer.productUrl, "feed-sync") : offer.productUrl,
+        trackedUrl:
+          isAlreadyTracked || !adapter
+            ? offer.productUrl
+            : adapter.buildDeepLink(offer.productUrl, "feed-sync"),
       });
     }
     notes.push(`Feed (${src.merchant}): imported ${raw.length} offers`);
@@ -135,7 +143,7 @@ export async function runAutoSync(options?: {
             brandId: brand.id,
             categoryId: category.id,
             modelNumber: grp.modelNumber,
-            trendScore: 80,
+            trendScore: 92,
             status: "PUBLISHED",
           },
         });
@@ -281,7 +289,7 @@ export async function runAutoSync(options?: {
         categorySlug: grp.categorySlug,
         images: [grp.imageUrl || grp.title],
         specs: [{ group: "General", attribute: "Brand", value: grp.brand }],
-        trendScore: 80,
+        trendScore: 92,
         status: "PUBLISHED",
         offers: grp.offers.map((o, idx) => ({
           id: `so-${grp.slug}-${idx}`,
