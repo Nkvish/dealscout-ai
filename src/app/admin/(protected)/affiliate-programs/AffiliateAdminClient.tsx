@@ -176,7 +176,7 @@ export default function AffiliateAdminClient({
         </div>
 
         <p className="text-xs text-[var(--color-slate-soft)] mb-3">
-          Automated cron runs every 6 hours (<code className="bg-[var(--color-paper-dim)] px-1 rounded">/api/cron/sync</code>) ·{" "}
+          Automated cron runs daily at 06:00 UTC (<code className="bg-[var(--color-paper-dim)] px-1 rounded">/api/cron/sync</code>) ·{" "}
           {feedCount} network feed URL(s) configured via <code className="bg-[var(--color-paper-dim)] px-1 rounded">FEED_URL_*</code> / <code className="bg-[var(--color-paper-dim)] px-1 rounded">AFFILIATE_FEEDS_JSON</code>.
         </p>
 
