@@ -31,6 +31,9 @@ export const metadata: Metadata = {
     description:
       "AI-assisted product discovery and price comparison across Amazon, Flipkart, eBay, and more.",
   },
+  other: {
+    "mitgo-verification": "13cacad8-3414-494c-a151-04dc3c42c498",
+  },
 };
 
 export default function RootLayout({
