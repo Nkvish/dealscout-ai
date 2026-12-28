@@ -1,10 +1,9 @@
 "use client";
 
 import { useState, Suspense } from "react";
-import { useRouter, useSearchParams } from "next/navigation";
+import { useSearchParams } from "next/navigation";
 
 function LoginForm() {
-  const router = useRouter();
   const searchParams = useSearchParams();
   const next = searchParams.get("next") || "/admin";
 
@@ -28,8 +27,9 @@ function LoginForm() {
         setError(data.error || "Login failed");
         return;
       }
-      router.push(next);
-      router.refresh();
+      // Full navigation ensures the browser sends the newly set HttpOnly cookie
+      // rather than hitting a cached client-router redirect back to /admin/login.
+      window.location.assign(next);
     } catch {
       setError("Something went wrong. Try again.");
     } finally {
