@@ -81,13 +81,22 @@ export async function runAutoSync(options?: {
     }
   }
 
-  // 3. Import any configured Affiliate Network CSV/JSON/XML Feeds (Admitad, Impact, ArabClicks, etc.)
+  // 3. Import all configured Affiliate Network CSV/JSON/XML Feeds in parallel
+  //    Scale per-feed item limit so even 15+ feeds complete within Vercel timeouts.
   const feedSources = getConfiguredFeedSources();
-  for (const src of feedSources) {
+  const perFeedLimit = feedSources.length > 0 ? Math.max(4, Math.min(25, Math.floor(60 / feedSources.length))) : 25;
+  const feedResults = await Promise.allSettled(
+    feedSources.map(async (src) => {
+      const raw = await fetchFeedOffers(src, undefined, perFeedLimit);
+      return { src, raw };
+    })
+  );
+
+  for (const res of feedResults) {
+    if (res.status !== "fulfilled") continue;
+    const { src, raw } = res.value;
     const adapter = getAdapter(src.merchant);
-    const raw = await fetchFeedOffers(src, undefined, 25);
     for (const offer of raw) {
-      // Admitad / network feed links already embed full affiliate tracking (/g/ or export redirects)
       const isAlreadyTracked =
         /\/g\/|admitad|rzekl|dhwnh|ficca2021|tjzuh|impact|sjv\.io|dpbolvw|anrdoezrs/i.test(
           offer.productUrl
