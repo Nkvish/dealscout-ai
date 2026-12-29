@@ -21,15 +21,21 @@ export const aliexpressAdapter: AffiliateAdapter = {
 
   isConfigured() {
     return Boolean(
-      process.env.ALIEXPRESS_APP_KEY &&
-        process.env.ALIEXPRESS_APP_SECRET &&
-        process.env.ALIEXPRESS_TRACKING_ID
+      process.env.FEED_URL_ALIEXPRESS ||
+        (process.env.ALIEXPRESS_APP_KEY &&
+          process.env.ALIEXPRESS_APP_SECRET &&
+          process.env.ALIEXPRESS_TRACKING_ID)
     );
   },
 
   async fetchOffers(query: string): Promise<RawOffer[]> {
-    if (!this.isConfigured()) {
-      console.warn("[aliexpressAdapter] not configured — mock mode, returning []");
+    if (
+      !(
+        process.env.ALIEXPRESS_APP_KEY &&
+        process.env.ALIEXPRESS_APP_SECRET &&
+        process.env.ALIEXPRESS_TRACKING_ID
+      )
+    ) {
       return [];
     }
 

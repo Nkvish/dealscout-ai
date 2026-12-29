@@ -74,18 +74,26 @@ export default function AffiliateAdminClient({
       const res = await fetch("/api/cron/sync", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ countries: ["IN", "SA", "US"] }),
+        body: JSON.stringify({ countries: ["SA", "IN", "US"] }),
       });
-      const data = await res.json();
+      const text = await res.text();
+      let data: { summary?: AutoSyncResult; error?: string } = {};
+      try {
+        data = JSON.parse(text);
+      } catch {
+        data = { error: `HTTP ${res.status}: ${text.slice(0, 120)}` };
+      }
       if (res.ok && data.summary) {
-        setSyncResult(data.summary as AutoSyncResult);
+        setSyncResult(data.summary);
         setNotice(
           `Auto-Sync finished (${data.summary.mode}): ${data.summary.productsUpserted} products synced from ${data.summary.offersFetched} offers.`
         );
         router.refresh();
       } else {
-        setNotice(data.error || "Auto-Sync failed.");
+        setNotice(data.error || `Auto-Sync failed (HTTP ${res.status}).`);
       }
+    } catch (err) {
+      setNotice(err instanceof Error ? err.message : "Network error during Auto-Sync.");
     } finally {
       setBusy(null);
     }

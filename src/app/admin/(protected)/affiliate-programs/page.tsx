@@ -35,14 +35,15 @@ export default async function AffiliateProgramsPage() {
     readLinkChecks(),
     readFeedLogs(),
   ]);
+  const feeds = getConfiguredFeedSources();
+  const feedMerchants = new Set(feeds.map((f) => f.merchant));
 
   return (
     <div>
       <h2 className="font-display text-xl mb-1">Affiliate programs</h2>
       <p className="text-sm text-[var(--color-slate-soft)] mb-6">
-        API keys are configured through environment variables only — never entered or stored in the
-        admin UI. Copy <code className="bg-[var(--color-paper-dim)] px-1 rounded">.env.example</code> to{" "}
-        <code className="bg-[var(--color-paper-dim)] px-1 rounded">.env</code> and fill in credentials to go live.
+        API keys and feed URLs are configured through environment variables only. Active network feeds:{" "}
+        <strong>{feeds.length}</strong> ({Array.from(feedMerchants).join(", ") || "none yet"}).
       </p>
 
       <div className="rounded-lg border border-[var(--color-border)] bg-white overflow-x-auto">
@@ -56,24 +57,27 @@ export default async function AffiliateProgramsPage() {
             </tr>
           </thead>
           <tbody>
-            {affiliateAdapters.map((a) => (
-              <tr key={a.merchantName} className="border-t border-[var(--color-border)]">
-                <td className="px-4 py-3 font-medium">{a.merchantName}</td>
-                <td className="px-4 py-3 whitespace-nowrap">
-                  {a.isConfigured() ? (
-                    <span className="text-[var(--color-signal)]">● Live</span>
-                  ) : (
-                    <span className="text-[var(--color-amber)]">● Mock mode</span>
-                  )}
-                </td>
-                <td className="px-4 py-3 text-xs">
-                  {countriesServedBy(a.merchantName).join(", ") || "—"}
-                </td>
-                <td className="px-4 py-3 font-mono text-xs text-[var(--color-slate-soft)]">
-                  {REQUIRED_ENV[a.merchantName]?.join(", ")}
-                </td>
-              </tr>
-            ))}
+            {affiliateAdapters.map((a) => {
+              const isLive = a.isConfigured() || feedMerchants.has(a.merchantName);
+              return (
+                <tr key={a.merchantName} className="border-t border-[var(--color-border)]">
+                  <td className="px-4 py-3 font-medium">{a.merchantName}</td>
+                  <td className="px-4 py-3 whitespace-nowrap">
+                    {isLive ? (
+                      <span className="text-[var(--color-signal)]">● Live</span>
+                    ) : (
+                      <span className="text-[var(--color-amber)]">● Mock mode</span>
+                    )}
+                  </td>
+                  <td className="px-4 py-3 text-xs">
+                    {countriesServedBy(a.merchantName).join(", ") || "—"}
+                  </td>
+                  <td className="px-4 py-3 font-mono text-xs text-[var(--color-slate-soft)]">
+                    {REQUIRED_ENV[a.merchantName]?.join(", ")}
+                  </td>
+                </tr>
+              );
+            })}
           </tbody>
         </table>
       </div>
@@ -83,7 +87,7 @@ export default async function AffiliateProgramsPage() {
         initialRates={rates}
         initialChecks={checks}
         initialLogs={logs}
-        feedCount={getConfiguredFeedSources().length}
+        feedCount={feeds.length}
       />
     </div>
   );

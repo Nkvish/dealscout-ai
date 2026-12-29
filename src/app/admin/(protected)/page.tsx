@@ -3,6 +3,7 @@ export const dynamic = "force-dynamic";
 import Link from "next/link";
 import { getManagedProducts } from "@/lib/admin/catalogStore";
 import { affiliateAdapters, configuredAdapters } from "@/lib/affiliates";
+import { getConfiguredFeedSources } from "@/lib/affiliates/feedImporter";
 import { contentStats } from "@/lib/ai/sampleContentStats";
 import { totalClicks, totalViews } from "@/lib/tracking/stats";
 import { readNewsletterSubscribers, readPriceAlerts } from "@/lib/userEngagement";
@@ -35,6 +36,10 @@ export default async function AdminDashboard() {
     readNewsletterSubscribers(),
   ]);
   const configured = configuredAdapters();
+  const feeds = getConfiguredFeedSources();
+  const feedMerchants = Array.from(new Set(feeds.map((f) => f.merchant)));
+  const hasPartnerTagOnly = Boolean(process.env.AMAZON_PARTNER_TAG || process.env.NOON_AFFILIATE_ID);
+  const liveCount = new Set([...configured.map((a) => a.merchantName), ...feedMerchants]).size;
   const alerts = allAlerts.filter((a) => a.isActive).length;
   const subs = allSubs.length;
 
@@ -43,10 +48,10 @@ export default async function AdminDashboard() {
       <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-4">
         <Card label="Products" value={products.length} href="/admin/products" />
         <Card
-          label="Affiliate programs live"
-          value={`${configured.length} / ${affiliateAdapters.length}`}
+          label="Live feeds / programs"
+          value={`${liveCount} (${feeds.length} feeds)`}
           href="/admin/affiliate-programs"
-          tone={configured.length === 0 ? "amber" : "signal"}
+          tone={liveCount === 0 ? "amber" : "signal"}
         />
         <Card
           label="AI content flagged"
@@ -67,12 +72,28 @@ export default async function AdminDashboard() {
       <div className="rounded-lg border border-[var(--color-border)] bg-white p-6">
         <h2 className="font-display text-lg mb-3">What needs attention</h2>
         <ul className="text-sm space-y-2">
-          {configured.length === 0 && (
+          {liveCount === 0 && !hasPartnerTagOnly && (
             <li className="flex items-start gap-2">
               <span className="text-[var(--color-amber)]">●</span>
-              No affiliate programs are configured yet — every adapter is in mock mode.
-              Add credentials in <code className="bg-[var(--color-paper-dim)] px-1 rounded">.env</code>{" "}
+              No affiliate feeds or APIs are configured yet — every adapter is in mock mode.
+              Add credentials or <code className="bg-[var(--color-paper-dim)] px-1 rounded">FEED_URL_*</code> in environment variables{" "}
               (see <Link href="/admin/affiliate-programs" className="text-[var(--color-teal)] hover:underline">Affiliate programs</Link>).
+            </li>
+          )}
+          {liveCount > 0 && (
+            <li className="flex items-start gap-2">
+              <span className="text-[var(--color-signal)]">●</span>
+              {feeds.length} product feed URL(s) active across {feedMerchants.join(", ") || "configured adapters"} ({affiliateAdapters.length} adapters supported). Run{" "}
+              <Link href="/admin/affiliate-programs" className="text-[var(--color-teal)] hover:underline">
+                Auto-Sync Now
+              </Link>{" "}
+              to pull fresh offers.
+            </li>
+          )}
+          {hasPartnerTagOnly && liveCount === 0 && (
+            <li className="flex items-start gap-2">
+              <span className="text-[var(--color-amber)]">●</span>
+              Tracking IDs set, but no product feed URLs or PA-API keys are configured yet. Add <code className="bg-[var(--color-paper-dim)] px-1 rounded">FEED_URL_*</code> in Vercel to import live products.
             </li>
           )}
           {stats.flaggedItems > 0 ? (
