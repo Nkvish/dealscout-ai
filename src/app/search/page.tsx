@@ -55,7 +55,8 @@ export default async function SearchPage({
         p.title.toLowerCase().includes(q) ||
         p.brand.toLowerCase().includes(q) ||
         p.category.toLowerCase().includes(q) ||
-        (p.modelNumber?.toLowerCase().includes(q) ?? false)
+        (p.modelNumber?.toLowerCase().includes(q) ?? false) ||
+        p.offers.some((o) => o.merchant.toLowerCase().includes(q))
     );
   }
   if (category) {

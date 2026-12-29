@@ -9,6 +9,9 @@ type AutoSyncResult = {
   offersFetched: number;
   productsUpserted: number;
   alertsTriggered: number;
+  totalFeeds: number;
+  feedOffset: number;
+  nextOffset: number | null;
   mode: string;
   notes: string[];
 };
@@ -68,29 +71,56 @@ export default function AffiliateAdminClient({
 
   async function runAutoSyncNow() {
     setBusy("auto-sync");
-    setNotice(null);
+    setNotice("Starting sync batch 1…");
     setSyncResult(null);
+
+    let offset: number | null = 0;
+    let totalProducts = 0;
+    let totalOffers = 0;
+    let batchNum = 1;
+    let lastSummary: AutoSyncResult | null = null;
+    const allNotes: string[] = [];
+
     try {
-      const res = await fetch("/api/cron/sync", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ countries: ["SA", "IN", "US"] }),
-      });
-      const text = await res.text();
-      let data: { summary?: AutoSyncResult; error?: string } = {};
-      try {
-        data = JSON.parse(text);
-      } catch {
-        data = { error: `HTTP ${res.status}: ${text.slice(0, 120)}` };
+      while (offset !== null) {
+        setNotice(`Syncing batch ${batchNum} (${totalProducts} products saved so far)…`);
+        const res = await fetch("/api/cron/sync", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ countries: ["SA", "IN", "US"], feedOffset: offset, feedLimit: 3 }),
+        });
+        const text = await res.text();
+        let data: { summary?: AutoSyncResult; error?: string } = {};
+        try {
+          data = JSON.parse(text);
+        } catch {
+          data = { error: `HTTP ${res.status}: ${text.slice(0, 120)}` };
+        }
+
+        if (!res.ok || !data.summary) {
+          setNotice(data.error || `Auto-Sync failed on batch ${batchNum} (HTTP ${res.status}).`);
+          break;
+        }
+
+        lastSummary = data.summary;
+        totalProducts += data.summary.productsUpserted;
+        totalOffers += data.summary.offersFetched;
+        allNotes.push(...data.summary.notes);
+        offset = data.summary.nextOffset;
+        batchNum += 1;
       }
-      if (res.ok && data.summary) {
-        setSyncResult(data.summary);
+
+      if (lastSummary) {
+        setSyncResult({
+          ...lastSummary,
+          productsUpserted: totalProducts,
+          offersFetched: totalOffers,
+          notes: allNotes,
+        });
         setNotice(
-          `Auto-Sync finished (${data.summary.mode}): ${data.summary.productsUpserted} products synced from ${data.summary.offersFetched} offers.`
+          `Auto-Sync complete (${lastSummary.mode}): ${totalProducts} products synced from ${totalOffers} offers across ${lastSummary.totalFeeds} feeds.`
         );
         router.refresh();
-      } else {
-        setNotice(data.error || `Auto-Sync failed (HTTP ${res.status}).`);
       }
     } catch (err) {
       setNotice(err instanceof Error ? err.message : "Network error during Auto-Sync.");

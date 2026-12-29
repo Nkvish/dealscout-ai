@@ -25,6 +25,9 @@ export type AutoSyncSummary = {
   offersFetched: number;
   productsUpserted: number;
   alertsTriggered: number;
+  totalFeeds: number;
+  feedOffset: number;
+  nextOffset: number | null;
   mode: "postgres" | "local-fallback";
   notes: string[];
 };
@@ -32,6 +35,8 @@ export type AutoSyncSummary = {
 export async function runAutoSync(options?: {
   countries?: CountryCode[];
   maxKeywords?: number;
+  feedOffset?: number;
+  feedLimit?: number;
 }): Promise<AutoSyncSummary> {
   const trendConfig = await readTrendConfig();
   const countries: CountryCode[] =
@@ -44,53 +49,63 @@ export async function runAutoSync(options?: {
     trendConfig.manualKeywords.map((k) => k.keyword.trim()).filter(Boolean)
   );
 
-  // 1. Discover trending queries from Google Trends RSS in parallel
-  const rssResults = await Promise.allSettled(
-    countries.map((c) => fetchGoogleTrendsRss(c, 8))
-  );
-  rssResults.forEach((res, idx) => {
-    if (res.status !== "fulfilled") return;
-    for (const item of res.value) keywordSet.add(item.keyword);
-    if (res.value.length > 0) {
-      notes.push(`Google Trends RSS (${countries[idx]}): ${res.value.length} trending keywords`);
-    }
-  });
+  // 1. Discover trending queries from Google Trends RSS (only on first batch or when APIs are configured)
+  const feedOffset = Math.max(0, options?.feedOffset ?? 0);
+  const feedLimit = Math.max(1, options?.feedLimit ?? 3);
 
-  const keywords = Array.from(keywordSet).slice(0, options?.maxKeywords ?? 10);
+  if (feedOffset === 0) {
+    const rssResults = await Promise.allSettled(
+      countries.slice(0, 2).map((c) => fetchGoogleTrendsRss(c, 6))
+    );
+    rssResults.forEach((res, idx) => {
+      if (res.status !== "fulfilled") return;
+      for (const item of res.value) keywordSet.add(item.keyword);
+      if (res.value.length > 0) {
+        notes.push(`Google Trends RSS (${countries[idx]}): ${res.value.length} trending keywords`);
+      }
+    });
+  }
+
+  const keywords = Array.from(keywordSet).slice(0, options?.maxKeywords ?? 6);
   const incomingOffers: IncomingStoreOffer[] = [];
 
-  // 2. Query configured live marketplace APIs (eBay, Amazon PA-API, Flipkart, AliExpress)
-  for (const adapter of affiliateAdapters) {
-    if (!adapter.isConfigured()) continue;
-    for (const country of countries) {
-      for (const kw of keywords.slice(0, 3)) {
-        try {
-          const raw = await adapter.fetchOffers(kw, country);
-          for (const offer of raw) {
-            incomingOffers.push({
-              ...offer,
-              merchant: adapter.merchantName,
-              trackedUrl: adapter.buildDeepLink(offer.productUrl, "auto-sync"),
-            });
+  // 2. Query configured live marketplace APIs (eBay, Amazon PA-API, Flipkart) on batch 0
+  if (feedOffset === 0) {
+    for (const adapter of affiliateAdapters) {
+      if (adapter.merchantName === "AliExpress" && !process.env.ALIEXPRESS_APP_KEY) continue;
+      if (adapter.merchantName === "noon" && !process.env.FEED_URL_NOON) continue;
+      if (!adapter.isConfigured()) continue;
+      for (const country of countries.slice(0, 1)) {
+        for (const kw of keywords.slice(0, 2)) {
+          try {
+            const raw = await adapter.fetchOffers(kw, country);
+            for (const offer of raw) {
+              incomingOffers.push({
+                ...offer,
+                merchant: adapter.merchantName,
+                trackedUrl: adapter.buildDeepLink(offer.productUrl, "auto-sync"),
+              });
+            }
+          } catch (err) {
+            notes.push(
+              `${adapter.merchantName} (${kw}): ${err instanceof Error ? err.message : "fetch error"}`
+            );
           }
-        } catch (err) {
-          notes.push(
-            `${adapter.merchantName} (${kw}): ${err instanceof Error ? err.message : "fetch error"}`
-          );
         }
       }
     }
   }
 
-  // 3. Import configured Affiliate Network CSV/JSON/XML Feeds in parallel
-  // Keep total batch ~24 products per sync so Vercel serverless functions finish well within timeout.
-  const feedSources = getConfiguredFeedSources();
-  const perFeedLimit =
-    feedSources.length > 0 ? Math.max(2, Math.min(12, Math.ceil(24 / feedSources.length))) : 12;
+  // 3. Import a fast batch of Affiliate Network Feeds in parallel
+  const allFeedSources = getConfiguredFeedSources();
+  const totalFeeds = allFeedSources.length;
+  const feedSlice = allFeedSources.slice(feedOffset, feedOffset + feedLimit);
+  const nextOffset = feedOffset + feedLimit < totalFeeds ? feedOffset + feedLimit : null;
+  const itemsPerFeed = feedSlice.length > 0 ? Math.max(3, Math.floor(15 / feedSlice.length)) : 5;
 
   const feedResults = await Promise.allSettled(
-    feedSources.map(async (src) => {
-      const raw = await fetchFeedOffers(src, undefined, perFeedLimit);
+    feedSlice.map(async (src) => {
+      const raw = await fetchFeedOffers(src, undefined, itemsPerFeed);
       return { src, raw };
     })
   );
@@ -116,8 +131,8 @@ export async function runAutoSync(options?: {
     notes.push(`Feed (${src.merchant}): imported ${raw.length} offers`);
   }
 
-  // 4. Group offers by GTIN / Model / Normalized Brand+Title (cap at 30 per run for speed)
-  const matchedGroups = groupOffersIntoProducts(incomingOffers, countries[0]).slice(0, 30);
+  // 4. Group offers by GTIN / Model / Normalized Brand+Title (max 15 products per fast batch)
+  const matchedGroups = groupOffersIntoProducts(incomingOffers, countries[0]).slice(0, 15);
 
   const prisma = getPrisma();
   let productsUpserted = 0;
@@ -127,72 +142,122 @@ export async function runAutoSync(options?: {
     try {
       mode = "postgres";
 
-      // Preload lookup maps in 4 fast batch queries instead of per-product round-trips
-      const [existingBrands, existingCategories, existingMerchants, existingPrograms] =
-        await Promise.all([
-          prisma.brand.findMany(),
-          prisma.category.findMany(),
-          prisma.merchant.findMany(),
-          prisma.affiliateProgram.findMany(),
-        ]);
+      const targetSlugs = matchedGroups.map((g) => g.slug);
+      const [
+        existingBrands,
+        existingCategories,
+        existingMerchants,
+        existingPrograms,
+        existingProducts,
+        existingAiSlugs,
+      ] = await Promise.all([
+        prisma.brand.findMany(),
+        prisma.category.findMany(),
+        prisma.merchant.findMany(),
+        prisma.affiliateProgram.findMany(),
+        prisma.product.findMany({
+          where: { slug: { in: targetSlugs } },
+          include: { images: true, offers: true },
+        }),
+        prisma.aiContent.findMany({
+          where: { productSlug: { in: targetSlugs } },
+          select: { productSlug: true },
+          distinct: ["productSlug"],
+        }),
+      ]);
 
       const brandBySlug = new Map(existingBrands.map((b) => [b.slug, b]));
       const brandByName = new Map(existingBrands.map((b) => [b.name.toLowerCase(), b]));
       const catBySlug = new Map(existingCategories.map((c) => [c.slug, c]));
       const merchantByName = new Map(existingMerchants.map((m) => [m.name, m]));
       const programByMerchantId = new Map(existingPrograms.map((p) => [p.merchantId, p]));
+      const productBySlug = new Map(existingProducts.map((p) => [p.slug, p]));
+      const aiPresentSet = new Set(existingAiSlugs.map((a) => a.productSlug));
 
+      // Ensure all needed brands, categories, and merchants exist before concurrent product upserts
       for (const grp of matchedGroups) {
-        try {
-          const safeBrandName = grp.brand.trim() || "Featured";
-          const safeBrandSlug = slugifyBrand(safeBrandName) || "featured";
-          let brand = brandBySlug.get(safeBrandSlug) ?? brandByName.get(safeBrandName.toLowerCase());
-          if (!brand) {
-            brand = await prisma.brand.upsert({
-              where: { slug: safeBrandSlug },
-              update: {},
-              create: { name: safeBrandName, slug: safeBrandSlug },
-            });
-            brandBySlug.set(safeBrandSlug, brand);
-            brandByName.set(safeBrandName.toLowerCase(), brand);
-          }
-
-          let category = catBySlug.get(grp.categorySlug);
-          if (!category) {
-            category = await prisma.category.upsert({
-              where: { slug: grp.categorySlug },
-              update: {},
-              create: { name: grp.category, slug: grp.categorySlug },
-            });
-            catBySlug.set(grp.categorySlug, category);
-          }
-
-          const dbProduct = await prisma.product.upsert({
-            where: { slug: grp.slug },
-            update: {
-              title: grp.title,
-              brandId: brand.id,
-              categoryId: category.id,
-              modelNumber: grp.modelNumber,
-              trendScore: 92,
-              status: "PUBLISHED",
-            },
-            create: {
-              title: grp.title,
-              slug: grp.slug,
-              brandId: brand.id,
-              categoryId: category.id,
-              modelNumber: grp.modelNumber,
-              trendScore: 92,
-              status: "PUBLISHED",
-            },
+        const safeBrandName = grp.brand.trim() || "Featured";
+        const safeBrandSlug = slugifyBrand(safeBrandName) || "featured";
+        if (!brandBySlug.has(safeBrandSlug) && !brandByName.has(safeBrandName.toLowerCase())) {
+          const brand = await prisma.brand.upsert({
+            where: { slug: safeBrandSlug },
+            update: {},
+            create: { name: safeBrandName, slug: safeBrandSlug },
           });
+          brandBySlug.set(safeBrandSlug, brand);
+          brandByName.set(safeBrandName.toLowerCase(), brand);
+        }
 
-          if (grp.imageUrl) {
-            const existingImg = await prisma.productImage.findFirst({
-              where: { productId: dbProduct.id },
+        if (!catBySlug.has(grp.categorySlug)) {
+          const category = await prisma.category.upsert({
+            where: { slug: grp.categorySlug },
+            update: {},
+            create: { name: grp.category, slug: grp.categorySlug },
+          });
+          catBySlug.set(grp.categorySlug, category);
+        }
+
+        for (const off of grp.offers) {
+          if (!merchantByName.has(off.merchant)) {
+            const merchant = await prisma.merchant.upsert({
+              where: { name: off.merchant },
+              update: {},
+              create: { name: off.merchant },
             });
-            if (!existingImg) {
+            merchantByName.set(off.merchant, merchant);
+          }
+          const m = merchantByName.get(off.merchant)!;
+          if (!programByMerchantId.has(m.id)) {
+            const prog = await prisma.affiliateProgram.create({
+              data: {
+                merchantId: m.id,
+                name: `${off.merchant} Affiliate`,
+                trackingIdEnv: `FEED_URL_${off.merchant.toUpperCase().replace(/\s+/g, "_")}`,
+                isActive: true,
+              },
+            });
+            programByMerchantId.set(m.id, prog);
+          }
+        }
+      }
+
+      // Process products concurrently in batches of 5 to keep latency under 3 seconds
+      for (let i = 0; i < matchedGroups.length; i += 5) {
+        const chunk = matchedGroups.slice(i, i + 5);
+        const results = await Promise.allSettled(
+          chunk.map(async (grp) => {
+            const safeBrandName = grp.brand.trim() || "Featured";
+            const safeBrandSlug = slugifyBrand(safeBrandName) || "featured";
+            const brand =
+              brandBySlug.get(safeBrandSlug) ?? brandByName.get(safeBrandName.toLowerCase())!;
+            const category = catBySlug.get(grp.categorySlug)!;
+            const existingProd = productBySlug.get(grp.slug);
+
+            const dbProduct = existingProd
+              ? await prisma.product.update({
+                  where: { id: existingProd.id },
+                  data: {
+                    title: grp.title,
+                    brandId: brand.id,
+                    categoryId: category.id,
+                    modelNumber: grp.modelNumber,
+                    trendScore: 92,
+                    status: "PUBLISHED",
+                  },
+                })
+              : await prisma.product.create({
+                  data: {
+                    title: grp.title,
+                    slug: grp.slug,
+                    brandId: brand.id,
+                    categoryId: category.id,
+                    modelNumber: grp.modelNumber,
+                    trendScore: 92,
+                    status: "PUBLISHED",
+                  },
+                });
+
+            if (grp.imageUrl && (!existingProd || existingProd.images.length === 0)) {
               await prisma.productImage.create({
                 data: {
                   productId: dbProduct.id,
@@ -203,122 +268,90 @@ export async function runAutoSync(options?: {
                 },
               });
             }
-          }
 
-          for (const off of grp.offers) {
-            let merchant = merchantByName.get(off.merchant);
-            if (!merchant) {
-              merchant = await prisma.merchant.upsert({
-                where: { name: off.merchant },
-                update: {},
-                create: { name: off.merchant },
-              });
-              merchantByName.set(off.merchant, merchant);
-            }
+            for (const off of grp.offers) {
+              const merchant = merchantByName.get(off.merchant)!;
+              const offerCountry = off.country ?? countries[0];
+              const existingOffer = existingProd?.offers.find(
+                (o) => o.merchantId === merchant.id && o.country === offerCountry
+              );
 
-            const offerCountry = off.country ?? countries[0];
-            const existingOffer = await prisma.offer.findFirst({
-              where: {
-                productId: dbProduct.id,
-                merchantId: merchant.id,
-                country: offerCountry,
-              },
-            });
+              const savedOffer = existingOffer
+                ? await prisma.offer.update({
+                    where: { id: existingOffer.id },
+                    data: {
+                      price: off.price,
+                      currency: off.currency,
+                      discountPct: off.discountPct,
+                      shippingInfo: off.shipping,
+                      deliveryEstimate: off.deliveryEstimate,
+                      inStock: off.inStock,
+                    },
+                  })
+                : await prisma.offer.create({
+                    data: {
+                      productId: dbProduct.id,
+                      merchantId: merchant.id,
+                      price: off.price,
+                      currency: off.currency,
+                      discountPct: off.discountPct,
+                      shippingInfo: off.shipping,
+                      deliveryEstimate: off.deliveryEstimate,
+                      inStock: off.inStock,
+                      country: offerCountry,
+                    },
+                  });
 
-            const savedOffer = existingOffer
-              ? await prisma.offer.update({
-                  where: { id: existingOffer.id },
-                  data: {
-                    price: off.price,
-                    currency: off.currency,
-                    discountPct: off.discountPct,
-                    shippingInfo: off.shipping,
-                    deliveryEstimate: off.deliveryEstimate,
-                    inStock: off.inStock,
-                  },
-                })
-              : await prisma.offer.create({
+              if (!existingOffer || Number(existingOffer.price) !== off.price) {
+                await prisma.priceHistory.create({
                   data: {
                     productId: dbProduct.id,
-                    merchantId: merchant.id,
+                    offerId: savedOffer.id,
                     price: off.price,
-                    currency: off.currency,
-                    discountPct: off.discountPct,
-                    shippingInfo: off.shipping,
-                    deliveryEstimate: off.deliveryEstimate,
-                    inStock: off.inStock,
-                    country: offerCountry,
                   },
                 });
+              }
 
-            if (!existingOffer || Number(existingOffer.price) !== off.price) {
-              await prisma.priceHistory.create({
-                data: {
-                  productId: dbProduct.id,
+              const prog = programByMerchantId.get(merchant.id)!;
+              await prisma.affiliateLink.upsert({
+                where: { offerId: savedOffer.id },
+                update: { deepLink: off.trackedUrl, lastCheckedAt: new Date() },
+                create: {
+                  affiliateProgramId: prog.id,
                   offerId: savedOffer.id,
-                  price: off.price,
+                  deepLink: off.trackedUrl,
+                  utmSource: "dealscoutai",
+                  utmMedium: "affiliate",
+                  utmCampaign: "auto-sync",
+                  lastCheckedAt: new Date(),
                 },
               });
             }
 
-            let prog = programByMerchantId.get(merchant.id);
-            if (!prog) {
-              prog = await prisma.affiliateProgram.create({
-                data: {
-                  merchantId: merchant.id,
-                  name: `${off.merchant} Affiliate`,
-                  trackingIdEnv: `FEED_URL_${off.merchant.toUpperCase().replace(/\s+/g, "_")}`,
-                  isActive: true,
-                },
+            if (!aiPresentSet.has(grp.slug)) {
+              const generated = await generateAllContentForProduct({
+                title: grp.title,
+                brand: safeBrandName,
+                modelNumber: grp.modelNumber,
+                category: grp.category,
+                specs: [{ group: "General", attribute: "Brand", value: safeBrandName }],
               });
-              programByMerchantId.set(merchant.id, prog);
+              await prisma.aiContent.createMany({
+                data: generated.map((g) => ({
+                  productId: dbProduct.id,
+                  productSlug: grp.slug,
+                  type: g.type as AiContentType,
+                  content: g.content,
+                  isApproved: !g.flaggedForReview,
+                  flaggedForReview: g.flaggedForReview,
+                  flagReasons: g.flagReasons,
+                })),
+                skipDuplicates: true,
+              });
             }
-
-            await prisma.affiliateLink.upsert({
-              where: { offerId: savedOffer.id },
-              update: { deepLink: off.trackedUrl, lastCheckedAt: new Date() },
-              create: {
-                affiliateProgramId: prog.id,
-                offerId: savedOffer.id,
-                deepLink: off.trackedUrl,
-                utmSource: "dealscoutai",
-                utmMedium: "affiliate",
-                utmCampaign: "auto-sync",
-                lastCheckedAt: new Date(),
-              },
-            });
-          }
-
-          // Batch-insert AI content in 1 query if missing
-          const aiCount = await prisma.aiContent.count({ where: { productSlug: grp.slug } });
-          if (aiCount === 0) {
-            const generated = await generateAllContentForProduct({
-              title: grp.title,
-              brand: safeBrandName,
-              modelNumber: grp.modelNumber,
-              category: grp.category,
-              specs: [{ group: "General", attribute: "Brand", value: safeBrandName }],
-            });
-            await prisma.aiContent.createMany({
-              data: generated.map((g) => ({
-                productId: dbProduct.id,
-                productSlug: grp.slug,
-                type: g.type as AiContentType,
-                content: g.content,
-                isApproved: !g.flaggedForReview,
-                flaggedForReview: g.flaggedForReview,
-                flagReasons: g.flagReasons,
-              })),
-              skipDuplicates: true,
-            });
-          }
-
-          productsUpserted += 1;
-        } catch (itemErr) {
-          notes.push(
-            `Skipped ${grp.slug}: ${itemErr instanceof Error ? itemErr.message : "DB error"}`
-          );
-        }
+          })
+        );
+        productsUpserted += results.filter((r) => r.status === "fulfilled").length;
       }
     } catch (err) {
       notes.push(`Postgres sync fallback: ${err instanceof Error ? err.message : "DB error"}`);
@@ -378,7 +411,7 @@ export async function runAutoSync(options?: {
     await writeCatalogOverrides(store);
   }
 
-  // 5. Evaluate active PriceAlerts against updated offers
+  // 5. Evaluate active PriceAlerts
   let alertsTriggered = 0;
   const activeAlerts = (await readPriceAlerts()).filter((a) => a.isActive);
   if (activeAlerts.length > 0 && matchedGroups.length > 0) {
@@ -412,7 +445,7 @@ export async function runAutoSync(options?: {
     status: incomingOffers.length > 0 ? "success" : "mock",
     message:
       incomingOffers.length > 0
-        ? `Discovered ${keywords.length} trends, synced ${productsUpserted} products (${incomingOffers.length} offers)`
+        ? `Batch ${feedOffset + 1}-${Math.min(feedOffset + feedLimit, totalFeeds)}/${totalFeeds}: synced ${productsUpserted} products (${incomingOffers.length} offers)`
         : `Discovered ${keywords.length} Google Trends keywords; add API keys or FEED_URL_* to import live offers`,
   });
 
@@ -423,6 +456,9 @@ export async function runAutoSync(options?: {
     offersFetched: incomingOffers.length,
     productsUpserted,
     alertsTriggered,
+    totalFeeds,
+    feedOffset,
+    nextOffset,
     mode,
     notes,
   };

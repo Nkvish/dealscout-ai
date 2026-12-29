@@ -272,11 +272,12 @@ async function readFeedPrefix(res: Response, maxBytes = 2_500_000, targetBlocks 
 export async function fetchFeedOffers(
   source: AffiliateFeedSource,
   queryFilter?: string,
-  limit = 40
+  limit = 12
 ): Promise<RawOffer[]> {
   try {
     const res = await fetch(source.url, {
       headers: { Accept: "application/json, text/csv, application/xml, text/xml, text/plain" },
+      signal: AbortSignal.timeout(6500),
       cache: "no-store",
     });
     if (!res.ok) {
@@ -285,7 +286,7 @@ export async function fetchFeedOffers(
     }
 
     const contentType = res.headers.get("content-type") || "";
-    const text = await readFeedPrefix(res, 2_500_000, Math.max(limit * 3, 120));
+    const text = await readFeedPrefix(res, 450_000, Math.max(limit * 2, 24));
     const trimmed = text.trimStart();
     let records: Record<string, unknown>[] = [];
 

@@ -51,6 +51,7 @@ export async function fetchGoogleTrendsRss(
     try {
       const res = await fetch(url, {
         headers: { "User-Agent": "DealScoutAI/1.0 (+https://dealscout.ai)" },
+        signal: AbortSignal.timeout(3500),
         next: { revalidate: 3600 },
       });
       if (!res.ok) continue;

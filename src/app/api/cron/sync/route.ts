@@ -11,7 +11,6 @@ async function isAuthorized(req: NextRequest): Promise<boolean> {
   if (cronSecret && authHeader === `Bearer ${cronSecret}`) {
     return true;
   }
-  // Allow Vercel Cron header if CRON_SECRET is not configured yet, or valid admin session
   if (!cronSecret && req.headers.get("x-vercel-cron")) {
     return true;
   }
@@ -25,9 +24,12 @@ export async function GET(req: NextRequest) {
   }
   const countryParam = req.nextUrl.searchParams.get("country") ?? undefined;
   const countries: CountryCode[] | undefined =
-    countryParam && isCountryCode(countryParam) ? [countryParam] : ["IN", "SA", "US"];
+    countryParam && isCountryCode(countryParam) ? [countryParam] : ["SA", "IN", "US"];
 
-  const summary = await runAutoSync({ countries });
+  const feedOffset = Number(req.nextUrl.searchParams.get("feedOffset") ?? "0") || 0;
+  const feedLimit = Number(req.nextUrl.searchParams.get("feedLimit") ?? "3") || 3;
+
+  const summary = await runAutoSync({ countries, feedOffset, feedLimit });
   return NextResponse.json({ ok: true, summary });
 }
 
@@ -39,7 +41,9 @@ export async function POST(req: NextRequest) {
   const countries = Array.isArray(body?.countries)
     ? (body.countries.filter((c: unknown) => typeof c === "string" && isCountryCode(c)) as CountryCode[])
     : undefined;
+  const feedOffset = typeof body?.feedOffset === "number" ? body.feedOffset : 0;
+  const feedLimit = typeof body?.feedLimit === "number" ? body.feedLimit : 3;
 
-  const summary = await runAutoSync({ countries });
+  const summary = await runAutoSync({ countries, feedOffset, feedLimit });
   return NextResponse.json({ ok: true, summary });
 }
