@@ -51,7 +51,7 @@ export async function runAutoSync(options?: {
 
   // 1. Discover trending queries from Google Trends RSS (only on first batch or when APIs are configured)
   const feedOffset = Math.max(0, options?.feedOffset ?? 0);
-  const feedLimit = Math.max(1, options?.feedLimit ?? 3);
+  const feedLimit = Math.max(1, options?.feedLimit ?? 2);
 
   if (feedOffset === 0) {
     const rssResults = await Promise.allSettled(

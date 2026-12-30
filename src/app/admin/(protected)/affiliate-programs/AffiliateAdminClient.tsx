@@ -87,7 +87,7 @@ export default function AffiliateAdminClient({
         const res = await fetch("/api/cron/sync", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ countries: ["SA", "IN", "US"], feedOffset: offset, feedLimit: 3 }),
+          body: JSON.stringify({ countries: ["SA", "IN", "US"], feedOffset: offset, feedLimit: 2 }),
         });
         const text = await res.text();
         let data: { summary?: AutoSyncResult; error?: string } = {};

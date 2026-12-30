@@ -157,7 +157,12 @@ function parseXmlOffers(text: string, limit: number): Record<string, string>[] {
     const availableMatch = block.match(/available=["']([^"']+)["']/i);
     if (availableMatch) row.in_stock = availableMatch[1];
 
-    const tagMatches = block.matchAll(/<([a-zA-Z0-9_:-]+)(?:\s[^>]*)?>([\s\S]*?)<\/\1>/g);
+    // Strip outer <offer>/<entry>/<item> wrapper so matchAll captures the child tags inside
+    const inner = block
+      .replace(/^<(?:offer|entry|item)\b[^>]*>/i, "")
+      .replace(/<\/(?:offer|entry|item)>\s*$/i, "");
+
+    const tagMatches = inner.matchAll(/<([a-zA-Z0-9_:-]+)(?:\s[^>]*)?>([\s\S]*?)<\/\1>/g);
     for (const m of tagMatches) {
       const key = m[1].toLowerCase().replace(/^g:/, "");
       if (!row[key]) row[key] = decodeXml(m[2]);
@@ -259,6 +264,8 @@ async function readFeedPrefix(res: Response, maxBytes = 2_500_000, targetBlocks 
       }
     }
     text += decoder.decode();
+  } catch {
+    // Keep partial XML/CSV chunks already buffered if the stream aborts on timeout
   } finally {
     await reader.cancel().catch(() => {});
   }
@@ -272,12 +279,12 @@ async function readFeedPrefix(res: Response, maxBytes = 2_500_000, targetBlocks 
 export async function fetchFeedOffers(
   source: AffiliateFeedSource,
   queryFilter?: string,
-  limit = 12
+  limit = 10
 ): Promise<RawOffer[]> {
   try {
     const res = await fetch(source.url, {
       headers: { Accept: "application/json, text/csv, application/xml, text/xml, text/plain" },
-      signal: AbortSignal.timeout(6500),
+      signal: AbortSignal.timeout(9000),
       cache: "no-store",
     });
     if (!res.ok) {
@@ -286,7 +293,7 @@ export async function fetchFeedOffers(
     }
 
     const contentType = res.headers.get("content-type") || "";
-    const text = await readFeedPrefix(res, 450_000, Math.max(limit * 2, 24));
+    const text = await readFeedPrefix(res, 450_000, Math.max(limit + 3, 10));
     const trimmed = text.trimStart();
     let records: Record<string, unknown>[] = [];
 
